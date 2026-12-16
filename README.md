@@ -1,0 +1,113 @@
+# accenv
+
+**English** · [Español](README.es.md)
+
+Account groups for AI coding agent CLIs (Claude Code and Codex). A group says which account each agent uses, and accenv turns it into real executables, such as `claude-work` or `codex-client-x`, that behave the same from your terminal, a script or an orchestrator. If accenv cannot tell which account you meant, it stops with an error instead of guessing.
+
+> Status: early. Tested on Linux. macOS runs in CI but has not been tried by hand yet. Windows is not supported.
+
+## The problem it solves
+
+You have several logins: a work Claude account, a personal one, a Codex account paid by a client. You want this folder to use work Claude with the client's Codex, and that folder to use personal Claude, and you want an agent that starts another agent to keep using the same set. Aliases fail as soon as a process that is not your interactive shell starts the CLI. Switching a global "active account" fails as soon as two terminals need different accounts at once.
+
+accenv combines accounts from different agents into named groups and makes the choice per process, so `claude-work` and `claude-personal` can run side by side.
+
+## Quick example
+
+```sh
+cargo install --path .
+echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # at the end of the file
+
+# Register logins you already have, in place. Nothing is moved or copied.
+accenv account add claude work     --dir ~/.claude
+accenv account add claude personal --dir ~/.claude-personal
+accenv account add codex  work     --dir ~/.codex
+
+# Groups. An agent you don't mention gets a new account named after the group.
+accenv new work
+accenv new personal codex=work        # personal Claude, but the work Codex login
+accenv new client-x codex=none        # Claude only
+
+claude-client-x                       # first run: log in once
+
+accenv use work                       # default group everywhere
+cd ~/src/x && accenv local client-x   # in this folder, `claude` and `codex` use client-x
+accenv which codex                    # which account would run here, and why (--json)
+accenv exec client-x -- my-orchestrator   # any program, with the group applied
+
+accenv set client-x codex=work        # change a member (codex=none removes it)
+accenv rm client-x                    # deletes the group, never the accounts
+accenv doctor                         # checks PATH, CLIs, account folders, executables
+accenv regen                          # rewrites the executables, groups untouched
+```
+
+Shell completion:
+
+```sh
+accenv completions zsh  > ~/.zfunc/_accenv     # with fpath=(~/.zfunc $fpath) before compinit
+accenv completions bash > ~/.local/share/bash-completion/completions/accenv
+```
+
+## How the account is chosen
+
+For each launch, the first rule that applies wins:
+
+1. The group in the command's name: `claude-personal`.
+2. The `AGENT_PROFILE` environment variable.
+3. The nearest `.agent-profile` file, walking up from the current folder.
+4. The global default set with `accenv use`.
+
+If no rule applies, the group does not exist, or the group has no account for that agent, the launch **fails** with a message that says how to fix it. accenv never falls back to some other account.
+
+An agent started from `claude-work` inherits `AGENT_PROFILE=work`, so a Codex it launches stays in the same group.
+
+## Security
+
+- **Credentials are never read, copied or moved.** accenv only tells the official CLI which folder to use (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and then replaces itself with that CLI. A test checks that a credentials file with no read permission is never needed and never copied.
+- **Variables that would override the login are removed** before the CLI starts, with a warning that names them but never shows their values (`ACCENV_QUIET=1` hides it). Commands the agent runs won't see them either. The list comes from the official docs ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth)): API keys, auth and OAuth tokens, base URLs, custom headers, Anthropic profiles and workload identity, and the cloud provider switches. To keep one on purpose, add `keep_env = ["OPENAI_API_KEY"]` to that account in `~/.accenv/config.toml`.
+- **`.agent-profile` holds only a group name**, so a cloned repository cannot inject arguments, paths or variables. Anything else in it is an error.
+- **Groups point to accounts.** Deleting a group keeps its accounts, and forgetting an account keeps its folder.
+- **Config changes are serialized.** Commands that change the configuration take a file lock, so two running at once cannot lose each other's changes.
+
+## Limits
+
+- A program that starts the official CLI by its absolute path bypasses the executables. Use `accenv exec`.
+- GUI apps usually don't read `~/.zshrc`. Give them the full path, for example `~/.accenv/shims/claude-work`.
+- A shell alias with the same name as an executable (for example an old `alias claude-personal=...`) hides it in interactive shells. Remove the alias or call `\claude-personal`.
+- accenv controls the environment of the process, not the agents' settings files. Settings that choose credentials (for example `apiKeyHelper`, or an `env` block in a repository's `.claude/settings.json`) still apply.
+- Claude Code keeps keyless Console logins and Anthropic profiles (`~/.config/anthropic`) outside its config folder, so those are not separated per account.
+- Codex can store its login in the OS keyring instead of `auth.json` (`cli_auth_credentials_store`). The separation then depends on how Codex keys that entry, which its docs don't describe.
+- Out of scope: Antigravity (one credential in the system keychain), Windows, a GUI, and rotating accounts when usage limits run out.
+
+## Alternatives
+
+Other tools solve related problems, several of them earlier and with more features. This comparison is based on each project's README as of 2026-12-16; check them for current details.
+
+| Tool | How it picks the account | Groups accounts of different agents | Credential files |
+|---|---|---|---|
+| [aisw](https://github.com/burakdede/aisw) | A global active profile per agent; "contexts" switch several agents at once; optional guard that warns or blocks in a bound repository | Yes (contexts) | Writes the saved credentials where each agent reads them, after a backup |
+| [ccdirenv](https://github.com/SuguruOoki/ccdirenv) | Shims; marker file, folder globs or the git remote's owner, then a default profile | One profile holds a Claude and a Codex folder | Leaves them in each profile's folder; `import` copies an existing folder |
+| [aiacc](https://github.com/CarlosDanielDev/aiacc) | One launcher per account, chosen by name (`claude-work`) | No | Points `CLAUDE_CONFIG_DIR`/`CODEX_HOME` at the account folder |
+| [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` with global or per-project defaults; each profile has its own agent install | No, one agent per profile | Each profile has its own agent home |
+| [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Backs up and restores auth files to switch instantly, aimed at rotating subscriptions when limits hit; also isolated profiles and project associations | Per tool | Copies auth files in and out of a vault |
+| [agentenv](https://github.com/eduardoarantes/agentenv) | Not an account switcher: it syncs agents, skills and plugins per project | n/a | n/a |
+
+Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no session hand-off, no Gemini, Antigravity or Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
+
+## How this was built
+
+The design, scope and acceptance criteria are mine. The implementation was written with AI coding agents, working against those acceptance tests: every behaviour above has a test in [`tests/acceptance.rs`](tests/acceptance.rs) that runs fake CLIs in a temporary `HOME`, never real accounts.
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Rules for contributors and agents are in [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE)

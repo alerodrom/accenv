@@ -1,0 +1,17 @@
+# Build output
+target/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local agent state
+.claude/
+.agent-profile
+
+# Never commit credentials, even by accident
+.credentials.json
+auth.json
+.env
