@@ -253,6 +253,31 @@ fn an_agent_started_by_another_stays_in_the_same_group() {
 }
 
 #[test]
+fn an_agent_keeps_its_group_in_other_folders_however_it_was_chosen() {
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["use", "work"]);
+    m.ok(&["local", "project-x"]);
+    fs::create_dir_all(m.path("other")).unwrap();
+    fs::write(m.path("other/.agent-profile"), "personal\n").unwrap();
+    let elsewhere = |command: &str| format!("cd '{}' && {command}", m.path("other").display());
+    let run = |cwd: &str, command: &str| {
+        let args = ["spawn", "sh", "-c", &elsewhere(command)];
+        out(&m.launch("claude", &args, cwd).output().unwrap())
+    };
+    // Chosen by the folder.
+    let s = run("repo", "codex");
+    assert!(s.contains(&m.account("claude", "project-x")), "{s}");
+    assert_eq!(s.matches("group=project-x ").count(), 2, "{s}");
+    // Chosen by the global default.
+    let s = run("home", "codex");
+    assert!(s.contains(&m.account("codex", "work")), "{s}");
+    // Naming a group still changes it on purpose.
+    let s = run("repo", "claude-personal");
+    assert!(s.contains(&m.account("claude", "personal")), "{s}");
+}
+
+#[test]
 fn exec_applies_the_group_even_when_the_orchestrator_uses_the_absolute_path() {
     let m = Machine::new();
     m.three_groups();
@@ -267,6 +292,58 @@ fn exec_applies_the_group_even_when_the_orchestrator_uses_the_absolute_path() {
         s.contains(&m.account("codex", "personal")) && s.contains("args=--flag"),
         "{s}"
     );
+}
+
+#[test]
+fn exec_blocks_an_agent_the_group_leaves_out() {
+    let m = Machine::new();
+    m.ok(&["account", "add", "codex", "work", "--dir", "~/.codex"]);
+    m.ok(&["new", "client-x", "codex=none"]);
+    let real_codex = m.path("bin/codex");
+    let args = ["exec", "client-x", "--", real_codex.to_str().unwrap()];
+    // With or without an account folder already chosen in the environment.
+    for inherited in [None, Some("/someone/else")] {
+        let mut c = m.process(accenv_bin(), &args, "repo");
+        c.env("OPENAI_API_KEY", "stray");
+        if let Some(dir) = inherited {
+            c.env("CODEX_HOME", dir);
+        }
+        let o = c.output().unwrap();
+        let s = out(&o);
+        assert!(
+            !s.contains("dir=unset"),
+            "would use the default account: {s}"
+        );
+        assert!(!s.contains("/someone/else"), "{s}");
+        assert!(s.contains("key= "), "the stray key got through: {s}");
+        assert!(!err(&o).contains("stray"), "{}", err(&o));
+        // The folder it gets says why, and nothing can ever be created there.
+        let dir = s
+            .split("dir=")
+            .nth(1)
+            .and_then(|r| r.split(' ').next())
+            .unwrap();
+        assert!(dir.contains("client-x-has-no-codex-account"), "{s}");
+        assert!(fs::create_dir_all(dir).is_err(), "{dir} can be created");
+    }
+}
+
+#[test]
+fn an_unreadable_group_variable_fails_instead_of_being_ignored() {
+    use std::os::unix::ffi::OsStrExt;
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["use", "work"]);
+    let o = m
+        .launch("claude", &[], "repo")
+        .env(
+            "AGENT_PROFILE",
+            std::ffi::OsStr::from_bytes(b"personal\xff"),
+        )
+        .output()
+        .unwrap();
+    assert!(!o.status.success() && out(&o).is_empty(), "{}", out(&o));
+    assert!(err(&o).contains("AGENT_PROFILE"), "{}", err(&o));
 }
 
 #[test]
@@ -427,6 +504,7 @@ const CLAUDE_OVERRIDES: &[&str] = &[
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_CUSTOM_HEADERS",
     "ANTHROPIC_PROFILE",
+    "ANTHROPIC_CONFIG_DIR",
     "ANTHROPIC_FEDERATION_RULE_ID",
     "ANTHROPIC_ORGANIZATION_ID",
     "ANTHROPIC_AWS_API_KEY",

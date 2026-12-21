@@ -31,8 +31,8 @@ accenv new cliente-x codex=none       # solo Claude
 claude-cliente-x                      # la primera vez, inicia sesión
 
 accenv use trabajo                    # grupo por defecto en todas partes
-cd ~/src/x && accenv local cliente-x  # en esta carpeta, `claude` y `codex` usan cliente-x
-accenv which codex                    # qué cuenta se usaría aquí y por qué (--json)
+cd ~/src/x && accenv local cliente-x  # en esta carpeta, `claude` usa cliente-x y `codex` se niega a arrancar
+accenv which claude                   # qué cuenta se usaría aquí y por qué (--json)
 accenv exec cliente-x -- mi-orquestador   # cualquier programa, con el grupo aplicado
 
 accenv set cliente-x codex=trabajo    # cambiar un miembro (codex=none lo quita)
@@ -59,7 +59,7 @@ En cada arranque gana la primera regla que aplique:
 
 Si no aplica ninguna, si el grupo no existe o si el grupo no tiene cuenta para ese agente, el arranque **falla** con un mensaje que dice cómo arreglarlo. accenv nunca recurre a otra cuenta.
 
-Un agente lanzado desde `claude-trabajo` hereda `AGENT_PROFILE=trabajo`, así que el Codex que arranque sigue en el mismo grupo.
+Un agente y todo lo que arranque siguen en un mismo grupo, sea cual sea la regla que lo eligió: accenv les pasa `AGENT_PROFILE`, así que un Codex lanzado desde ese agente usa el mismo grupo aunque trabaje en otra carpeta con su propio `.agent-profile`. Para cambiar de grupo a propósito, llámalo por su nombre, como `codex-personal`.
 
 ## Seguridad
 
@@ -71,7 +71,7 @@ Un agente lanzado desde `claude-trabajo` hereda `AGENT_PROFILE=trabajo`, así qu
 
 ## Límites
 
-- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables. Usa `accenv exec`.
+- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables. Usa `accenv exec`: también cubre las rutas absolutas, y un agente que el grupo deja fuera no puede arrancar con ninguna cuenta.
 - Las apps gráficas no suelen leer `~/.zshrc`. Dales la ruta completa, por ejemplo `~/.accenv/shims/claude-trabajo`.
 - Un alias de la shell con el mismo nombre que un ejecutable (por ejemplo un antiguo `alias claude-personal=...`) lo tapa en las shells interactivas. Quita el alias o llama a `\claude-personal`.
 - accenv controla el entorno del proceso, no los archivos de ajustes de los agentes. Los ajustes que eligen credenciales (por ejemplo `apiKeyHelper`, o un bloque `env` en el `.claude/settings.json` de un repositorio) siguen aplicando.
@@ -81,16 +81,17 @@ Un agente lanzado desde `claude-trabajo` hereda `AGENT_PROFILE=trabajo`, así qu
 
 ## Alternativas
 
-Otras herramientas resuelven problemas parecidos, varias de ellas antes y con más funciones. Esta comparación se basa en el README de cada proyecto a 16-12-2026; consúltalos para ver los detalles actuales.
+Otras herramientas resuelven problemas parecidos, varias de ellas antes y con más funciones. Esta comparación se basa en el README de cada proyecto a 21-12-2026; consúltalos para ver los detalles actuales.
 
 | Herramienta | Cómo elige la cuenta | Agrupa cuentas de agentes distintos | Archivos de credenciales |
 |---|---|---|---|
 | [aisw](https://github.com/burakdede/aisw) | Un perfil activo global por agente; los «contexts» cambian varios agentes a la vez; un guardián opcional avisa o bloquea en un repositorio vinculado | Sí (contexts) | Escribe las credenciales guardadas donde cada agente las lee, tras hacer copia |
 | [ccdirenv](https://github.com/SuguruOoki/ccdirenv) | Ejecutables intermedios; archivo marcador, patrones de carpeta o el dueño del remoto de git, y si no, un perfil por defecto | Un perfil reúne una carpeta de Claude y otra de Codex | Las deja en la carpeta de cada perfil; `import` copia una carpeta existente |
+| [claude-swap](https://github.com/realiti4/claude-swap) | Cambia el login guardado, a mano o automáticamente cerca del límite de uso; `cswap run` arranca una cuenta en una sola terminal, y se puede asociar a una carpeta | No, solo Claude | Guarda su propia copia del login de cada cuenta |
+| [claude-code-account-switcher](https://github.com/Nemo-Illusionist/claude-code-account-switcher) | La carpeta en la que estás, con integración en la shell y un lanzador para los IDEs, y si no, una cuenta por defecto | No, solo Claude | Una carpeta por cuenta; `import` adopta una existente |
 | [aiacc](https://github.com/CarlosDanielDev/aiacc) | Un lanzador por cuenta, elegido por nombre (`claude-work`) | No | Apunta `CLAUDE_CONFIG_DIR`/`CODEX_HOME` a la carpeta de la cuenta |
 | [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` con valores por defecto globales o por proyecto; cada perfil tiene su propia instalación del agente | No, un agente por perfil | Cada perfil tiene su propia carpeta del agente |
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Guarda y restaura los archivos de login para cambiar al instante, pensado para rotar suscripciones al llegar al límite; también perfiles aislados y asociaciones por proyecto | Por herramienta | Copia archivos de login dentro y fuera de un almacén |
-| [agentenv](https://github.com/eduardoarantes/agentenv) | No cambia de cuenta: sincroniza agentes, skills y plugins por proyecto | n/a | n/a |
 
 Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no traspasa sesiones, no soporta Gemini, Antigravity ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
 

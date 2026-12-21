@@ -16,7 +16,11 @@ pub const GROUP_FILE: &str = ".agent-profile";
 pub fn pick_group(cfg: &Config, explicit: Option<&str>) -> Result<(String, String), String> {
     let (name, reason) = if let Some(g) = explicit {
         (g.to_string(), "named explicitly".to_string())
-    } else if let Some(g) = env::var(GROUP_VAR).ok().filter(|g| !g.is_empty()) {
+    } else if let Some(g) = env::var_os(GROUP_VAR).filter(|g| !g.is_empty()) {
+        // Ignoring a damaged value would fall through to some other group.
+        let g = g
+            .into_string()
+            .map_err(|g| format!("{GROUP_VAR} is not a valid group name: {g:?}"))?;
         (g, format!("{GROUP_VAR} variable"))
     } else if let Some((g, file)) = group_file()? {
         (g, file.display().to_string())
@@ -112,21 +116,45 @@ fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<(), Stri
         }
         cmd.env(agent.dir_var, &account.dir);
     }
+    clear_conflicting(
+        cmd,
+        agent,
+        &account.keep_env,
+        &format!("so {} uses its own account", agent.name),
+    );
+    Ok(())
+}
+
+/// Make sure an agent the group leaves out cannot start with some other account, even
+/// if it is started by its absolute path. Leaving its variable unset would mean the
+/// CLI's default account, so point it at a folder that cannot exist or be created
+/// (/dev/null is not a directory) and whose name explains the CLI's error.
+fn block(cmd: &mut Command, agent: &Agent, group: &str) {
+    cmd.env(
+        agent.dir_var,
+        format!("/dev/null/accenv/{group}-has-no-{}-account", agent.name),
+    );
+    clear_conflicting(
+        cmd,
+        agent,
+        &[],
+        &format!("because group '{group}' has no {} account", agent.name),
+    );
+}
+
+/// Clear the variables that would win over the account's login, naming them but never
+/// showing their values.
+fn clear_conflicting(cmd: &mut Command, agent: &Agent, keep: &[String], why: &str) {
     let mut cleared = vec![];
     for var in agent.conflicting {
-        if env::var_os(var).is_some() && !account.keep_env.iter().any(|k| k == var) {
+        if env::var_os(var).is_some() && !keep.iter().any(|k| k == var) {
             cmd.env_remove(var);
             cleared.push(*var);
         }
     }
     if !cleared.is_empty() && env::var_os("ACCENV_QUIET").is_none() {
-        eprintln!(
-            "accenv: ignoring {} so {} uses its own account",
-            cleared.join(", "),
-            agent.name
-        );
+        eprintln!("accenv: ignoring {} {why}", cleared.join(", "));
     }
-    Ok(())
 }
 
 /// Replaces this process, so signals, exit code and terminal are the CLI's own.
@@ -140,10 +168,9 @@ pub fn run_agent(
     let mut cmd = Command::new(&r.binary);
     cmd.args(args);
     apply(&mut cmd, agent::find(name)?, cfg.account(name, &r.account)?)?;
-    if explicit.is_some() {
-        // Agents started from this one stay in the group that was asked for.
-        cmd.env(GROUP_VAR, &r.group);
-    }
+    // Agents started from this one stay in its group, even from another folder and
+    // however the group was chosen. Only naming another group changes it.
+    cmd.env(GROUP_VAR, &r.group);
     Err(format!("{}: {}", r.binary.display(), cmd.exec()))
 }
 
@@ -153,8 +180,9 @@ pub fn run_in_group(cfg: &Config, group: &str, command: &[OsString]) -> Result<(
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..]).env(GROUP_VAR, group);
     for agent in AGENTS {
-        if let Some(account) = members.get(agent.name) {
-            apply(&mut cmd, agent, cfg.account(agent.name, account)?)?;
+        match members.get(agent.name) {
+            Some(account) => apply(&mut cmd, agent, cfg.account(agent.name, account)?)?,
+            None => block(&mut cmd, agent, group),
         }
     }
     let mut path = vec![root()?.join("shims")];

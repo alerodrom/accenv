@@ -16,7 +16,7 @@ pub const AGENTS: &[Agent] = &[
         dir_var: "CLAUDE_CONFIG_DIR",
         default_dir: ".claude",
         // From https://code.claude.com/docs/en/authentication (precedence list) and
-        // https://code.claude.com/docs/en/env-vars, checked 2026-12-16. Every one of
+        // https://code.claude.com/docs/en/env-vars, checked 2026-12-21. Every one of
         // these ranks above the /login stored in CLAUDE_CONFIG_DIR, or replaces it.
         conflicting: &[
             // Keys and tokens.
@@ -30,6 +30,7 @@ pub const AGENTS: &[Agent] = &[
             "ANTHROPIC_CUSTOM_HEADERS",
             // Anthropic profiles and workload identity federation.
             "ANTHROPIC_PROFILE",
+            "ANTHROPIC_CONFIG_DIR",
             "ANTHROPIC_FEDERATION_RULE_ID",
             "ANTHROPIC_ORGANIZATION_ID",
             // Cloud providers: rank first of all.
