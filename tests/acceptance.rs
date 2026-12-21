@@ -7,6 +7,25 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
+/// Antigravity's CLI takes its folder as an option, not a variable (the last one wins),
+/// and keeps its login in the system keyring unless told to use a file in that folder.
+const FAKE_AGY: &str = r#"#!/bin/sh
+dir=unset
+while :; do
+  case "$1" in
+    --gemini_dir=*) dir=${1#*=}; shift ;;
+    --no-server) shift ;;
+    *) break ;;
+  esac
+done
+for a in "$@"; do case "$a" in --gemini_dir=*) dir=${a#*=} ;; esac; done
+login=keyring
+[ -n "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" ] && login=file
+echo "dir=$dir login=$login group=$AGENT_PROFILE args=$*"
+[ "$1" = spawn ] && shift && exec "$@"
+exit 0
+"#;
+
 struct Machine {
     tmp: TempDir,
 }
@@ -27,6 +46,7 @@ impl Machine {
                 ),
             );
         }
+        m.executable("bin/agy", FAKE_AGY);
         m
     }
     fn path(&self, p: &str) -> PathBuf {
@@ -550,4 +570,119 @@ fn no_documented_variable_overrides_the_login() {
         }
         assert!(!err(&o).contains("stray-value"), "never shows the value");
     }
+}
+
+const AGY_OVERRIDES: &[&str] = &["AGY_ADC_AUTH", "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"];
+
+#[test]
+fn each_antigravity_account_has_its_own_folder_and_stays_out_of_the_keyring() {
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["use", "work"]);
+    for (shim, account) in [("agy-personal", "personal"), ("agy", "work")] {
+        let o = m
+            .launch(shim, &["-p", "two words"], "repo")
+            .output()
+            .unwrap();
+        let s = out(&o);
+        assert!(s.contains(&m.account("agy", account)), "{s}");
+        assert!(s.contains("login=file"), "{s}");
+        assert!(s.contains("args=-p two words"), "{s}");
+    }
+    // Another agent starting it stays in the same group.
+    let s = out(&m
+        .launch("claude-personal", &["spawn", "agy"], "repo")
+        .output()
+        .unwrap());
+    assert!(s.contains(&m.account("agy", "personal")), "{s}");
+}
+
+#[test]
+fn the_usual_antigravity_login_keeps_working() {
+    let m = Machine::new();
+    m.ok(&["account", "add", "agy", "work", "--dir", "~/.gemini"]);
+    m.ok(&["new", "work"]);
+    m.ok(&["new", "personal"]);
+    // Its login is in the keyring, so it must start exactly like the plain CLI...
+    let s = out(&m.launch("agy-work", &["-c"], "repo").output().unwrap());
+    assert!(
+        s.contains("dir=unset login=keyring") && s.contains("args=-c"),
+        "{s}"
+    );
+    // ...even when started from an account that keeps its login in a file.
+    let args = ["spawn", "agy-work"];
+    let s = out(&m.launch("agy-personal", &args, "repo").output().unwrap());
+    assert!(s.contains("dir=unset login=keyring"), "{s}");
+}
+
+#[test]
+fn an_option_cannot_move_antigravity_to_another_account() {
+    let m = Machine::new();
+    m.three_groups();
+    for args in [
+        &["--gemini_dir=/other"][..],
+        &["-gemini_dir", "/other"],
+        &["-p", "hi", "--gemini-dir=/other"],
+        &["--app_data_dir=/other"],
+    ] {
+        let o = m.launch("agy-work", args, "repo").output().unwrap();
+        assert!(!o.status.success() && out(&o).is_empty(), "{}", out(&o));
+        assert!(err(&o).contains("_dir"), "{}", err(&o));
+    }
+}
+
+#[test]
+fn exec_covers_antigravity_started_by_its_absolute_path() {
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["new", "no-agy", "agy=none"]);
+    let real = m.path("bin/agy");
+    let real = real.to_str().unwrap();
+    let s = m.ok(&["exec", "personal", "--", real, "-c"]);
+    assert!(s.contains(&m.account("agy", "personal")), "{s}");
+    let o = m.accenv(&["exec", "no-agy", "--", real]);
+    assert!(!o.status.success() && out(&o).is_empty(), "{}", out(&o));
+    // A program that starts it by absolute path cannot be given the account's folder,
+    // but it must not reach the login in the keyring either.
+    for group in ["personal", "no-agy"] {
+        let s = m.ok(&["exec", group, "--", "sh", "-c", real]);
+        assert!(!s.contains("login=keyring"), "{group}: {s}");
+    }
+}
+
+#[test]
+fn no_documented_variable_overrides_the_antigravity_login() {
+    let m = Machine::new();
+    m.three_groups();
+    let mut c = m.launch("agy-work", &["spawn", "env"], "repo");
+    for v in AGY_OVERRIDES {
+        c.env(v, "stray-value");
+    }
+    let o = c.output().unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    for v in AGY_OVERRIDES {
+        assert!(!out(&o).contains(&format!("{v}=")), "{v} reached the CLI");
+        assert!(err(&o).contains(v), "no warning about {v}: {}", err(&o));
+    }
+    assert!(!err(&o).contains("stray-value"), "never shows the value");
+}
+
+#[test]
+fn a_new_group_only_includes_the_agents_you_have() {
+    let m = Machine::new();
+    fs::remove_file(m.path("bin/agy")).unwrap();
+    m.ok(&["new", "work"]);
+    assert!(m.shim("claude-work").exists() && m.shim("codex-work").exists());
+    assert!(!m.shim("agy-work").exists());
+    assert!(!m.path("home/.accenv/accounts/agy").exists());
+    // An agent no group uses is not a problem; one that a group uses is.
+    let o = m.accenv(&["doctor"]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    m.ok(&["account", "add", "agy", "work"]);
+    m.ok(&["set", "work", "agy=work"]);
+    assert!(!m.accenv(&["doctor"]).status.success());
+    // With none installed there is nothing to put in the group.
+    fs::remove_file(m.path("bin/claude")).unwrap();
+    fs::remove_file(m.path("bin/codex")).unwrap();
+    assert!(!m.accenv(&["new", "empty"]).status.success());
 }

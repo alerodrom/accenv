@@ -1,6 +1,6 @@
 //! Decide which group applies, then hand the process over to the official CLI.
 
-use crate::agent::{self, Agent, AGENTS};
+use crate::agent::{self, Agent, Select, AGENTS};
 use crate::config::{check_name, home, root, Account, Config};
 use serde::Serialize;
 use std::ffi::OsString;
@@ -97,24 +97,55 @@ pub fn real_binary(cfg: &Config, agent: &Agent) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("the official '{0}' CLI is not on PATH. Install it, or set binaries.{0} in config.toml", agent.name))
 }
 
+/// Is `program` a path to this agent's official CLI?
+fn is_real(cfg: &Config, agent: &Agent, program: &OsString) -> bool {
+    let program = Path::new(program);
+    let real = real_binary(cfg, agent).and_then(|p| p.canonicalize().map_err(|e| e.to_string()));
+    program.components().count() > 1
+        && real.is_ok_and(|r| program.canonicalize().is_ok_and(|p| p == r))
+}
+
 fn is_executable(f: &Path) -> bool {
     fs::metadata(f).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// Point `cmd` at one account: set its directory, clear variables that would win over its login.
-fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<(), String> {
-    // For the CLI's own default directory, leave the variable unset: on macOS
-    // Claude Code keys its Keychain entry to it, so setting it would look logged out.
-    if account.dir == home()?.join(agent.default_dir) {
-        cmd.env_remove(agent.dir_var);
-    } else {
-        if !account.dir.is_dir() {
-            return Err(format!(
-                "account directory is missing: {}",
-                account.dir.display()
-            ));
+/// Point `cmd` at one account: select its directory, clear variables that would win over
+/// its login. Returns the options the agent itself must be started with, if it needs any.
+fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<Vec<OsString>, String> {
+    // For the CLI's own default directory, select nothing: its login may be in a system
+    // keyring entry that is only found that way, so selecting it would look logged out.
+    let default = account.dir == home()?.join(agent.default_dir);
+    if !default && !account.dir.is_dir() {
+        return Err(format!(
+            "account directory is missing: {}",
+            account.dir.display()
+        ));
+    }
+    let mut options = vec![];
+    match agent.select {
+        Select::Var(var) if default => {
+            cmd.env_remove(var);
         }
-        cmd.env(agent.dir_var, &account.dir);
+        Select::Var(var) => {
+            cmd.env(var, &account.dir);
+        }
+        Select::Flag { file_login_var, .. } if default => {
+            if !account.keep_env.iter().any(|k| k == file_login_var) {
+                cmd.env_remove(file_login_var);
+            }
+        }
+        Select::Flag {
+            flag,
+            with,
+            file_login_var,
+            ..
+        } => {
+            cmd.env(file_login_var, "true");
+            let mut option = OsString::from(format!("{flag}="));
+            option.push(&account.dir);
+            options.push(option);
+            options.extend(with.iter().map(OsString::from));
+        }
     }
     clear_conflicting(
         cmd,
@@ -122,6 +153,29 @@ fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<(), Stri
         &account.keep_env,
         &format!("so {} uses its own account", agent.name),
     );
+    Ok(options)
+}
+
+/// Refuse options that would send the agent to another account's directory.
+fn check_args(agent: &Agent, args: &[OsString]) -> Result<(), String> {
+    let Select::Flag { reserved, .. } = agent.select else {
+        return Ok(());
+    };
+    // Everything after "--" is text for the agent, not options.
+    for arg in args.iter().take_while(|a| *a != "--") {
+        let arg = arg.to_string_lossy();
+        let Some(option) = arg.strip_prefix('-') else {
+            continue;
+        };
+        let name = option.strip_prefix('-').unwrap_or(option);
+        let name = name.split('=').next().unwrap_or(name).replace('-', "_");
+        if reserved.contains(&name.as_str()) {
+            return Err(format!(
+                "--{name} would move {0} to another account. Name a group instead, such as {0}-<group>",
+                agent.name
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -130,10 +184,14 @@ fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<(), Stri
 /// CLI's default account, so point it at a folder that cannot exist or be created
 /// (/dev/null is not a directory) and whose name explains the CLI's error.
 fn block(cmd: &mut Command, agent: &Agent, group: &str) {
-    cmd.env(
-        agent.dir_var,
-        format!("/dev/null/accenv/{group}-has-no-{}-account", agent.name),
-    );
+    match agent.select {
+        Select::Var(var) => cmd.env(
+            var,
+            format!("/dev/null/accenv/{group}-has-no-{}-account", agent.name),
+        ),
+        // No variable selects the directory. At least keep it away from the keyring.
+        Select::Flag { file_login_var, .. } => cmd.env(file_login_var, "true"),
+    };
     clear_conflicting(
         cmd,
         agent,
@@ -165,9 +223,11 @@ pub fn run_agent(
     args: &[OsString],
 ) -> Result<(), String> {
     let r = resolve(cfg, name, explicit)?;
+    let agent = agent::find(name)?;
+    check_args(agent, args)?;
     let mut cmd = Command::new(&r.binary);
-    cmd.args(args);
-    apply(&mut cmd, agent::find(name)?, cfg.account(name, &r.account)?)?;
+    let options = apply(&mut cmd, agent, cfg.account(name, &r.account)?)?;
+    cmd.args(options).args(args);
     // Agents started from this one stay in its group, even from another folder and
     // however the group was chosen. Only naming another group changes it.
     cmd.env(GROUP_VAR, &r.group);
@@ -177,11 +237,19 @@ pub fn run_agent(
 /// Run any command (an orchestrator, a script) with the whole group applied.
 pub fn run_in_group(cfg: &Config, group: &str, command: &[OsString]) -> Result<(), String> {
     let members = cfg.group(group)?;
+    // An agent selected by an option needs it on its own command line.
+    for agent in AGENTS {
+        if matches!(agent.select, Select::Flag { .. }) && is_real(cfg, agent, &command[0]) {
+            return run_agent(cfg, agent.name, Some(group), &command[1..]);
+        }
+    }
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..]).env(GROUP_VAR, group);
     for agent in AGENTS {
         match members.get(agent.name) {
-            Some(account) => apply(&mut cmd, agent, cfg.account(agent.name, account)?)?,
+            Some(account) => {
+                apply(&mut cmd, agent, cfg.account(agent.name, account)?)?;
+            }
             None => block(&mut cmd, agent, group),
         }
     }

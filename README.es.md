@@ -2,9 +2,9 @@
 
 [English](README.md) · **Español**
 
-Grupos de cuentas para los CLIs de agentes de programación (Claude Code y Codex). Cada grupo dice qué cuenta usa cada agente, y accenv lo convierte en ejecutables reales, como `claude-trabajo` o `codex-cliente-x`, que funcionan igual desde tu terminal, un script o un orquestador. Si accenv no sabe qué cuenta querías, se para con un error en vez de adivinar.
+Grupos de cuentas para los CLIs de agentes de programación (Claude Code, Codex y Antigravity). Cada grupo dice qué cuenta usa cada agente, y accenv lo convierte en ejecutables reales, como `claude-trabajo` o `codex-cliente-x`, que funcionan igual desde tu terminal, un script o un orquestador. Si accenv no sabe qué cuenta querías, se para con un error en vez de adivinar.
 
-> Estado: temprano. Probado en Linux. macOS pasa por la integración continua, pero aún no se ha probado a mano. Windows no está soportado.
+> Estado: temprano. Probado en Linux con CLIs simulados. Antigravity es nuevo: la separación se comprobó con el `agy` 1.6.1 real, pero aún no con cuentas con sesión iniciada. macOS pasa por la integración continua, pero aún no se ha probado a mano. Windows no está soportado.
 
 ## Qué resuelve
 
@@ -22,11 +22,12 @@ echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # al final del arch
 accenv account add claude trabajo  --dir ~/.claude
 accenv account add claude personal --dir ~/.claude-personal
 accenv account add codex  trabajo  --dir ~/.codex
+accenv account add agy    trabajo  --dir ~/.gemini   # Antigravity
 
-# Grupos. El agente que no indiques recibe una cuenta nueva con el nombre del grupo.
+# Grupos. El agente instalado que no indiques recibe una cuenta nueva con el nombre del grupo.
 accenv new trabajo
 accenv new personal codex=trabajo     # Claude personal, pero el login de Codex del trabajo
-accenv new cliente-x codex=none       # solo Claude
+accenv new cliente-x codex=none agy=none   # solo Claude
 
 claude-cliente-x                      # la primera vez, inicia sesión
 
@@ -63,21 +64,24 @@ Un agente y todo lo que arranque siguen en un mismo grupo, sea cual sea la regla
 
 ## Seguridad
 
-- **Nunca lee, copia ni mueve credenciales.** Solo indica al CLI oficial qué carpeta usar (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) y después se sustituye por él. Una prueba comprueba que nunca necesita ni copia un archivo de credenciales sin permiso de lectura.
-- **Quita las variables que se impondrían al login** antes de arrancar el CLI, con un aviso que las nombra pero nunca muestra su valor (`ACCENV_QUIET=1` lo silencia). Los comandos que ejecute el agente tampoco las verán. La lista sale de la documentación oficial ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth)): claves de API, tokens de autenticación y OAuth, URLs base, cabeceras propias, perfiles de Anthropic e identidad de carga de trabajo, y los interruptores de proveedores en la nube. Para conservar una a propósito, añade `keep_env = ["OPENAI_API_KEY"]` a esa cuenta en `~/.accenv/config.toml`.
+- **Nunca lee, copia ni mueve credenciales.** Solo indica al CLI oficial qué carpeta usar (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, o la opción `--gemini_dir` en Antigravity) y después se sustituye por él. Una prueba comprueba que nunca necesita ni copia un archivo de credenciales sin permiso de lectura.
+- **Quita las variables que se impondrían al login** antes de arrancar el CLI, con un aviso que las nombra pero nunca muestra su valor (`ACCENV_QUIET=1` lo silencia). Los comandos que ejecute el agente tampoco las verán. La lista sale de la documentación oficial ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): claves de API, tokens de autenticación y OAuth, URLs base, cabeceras propias, perfiles de Anthropic e identidad de carga de trabajo, y los interruptores de proveedores en la nube. Para conservar una a propósito, añade `keep_env = ["OPENAI_API_KEY"]` a esa cuenta en `~/.accenv/config.toml`.
 - **`.agent-profile` solo contiene un nombre de grupo**, así que un repositorio clonado no puede colar argumentos, rutas ni variables. Cualquier otra cosa es un error.
 - **Los grupos apuntan a cuentas.** Borrar un grupo conserva sus cuentas, y olvidar una cuenta conserva su carpeta.
 - **Los cambios de configuración van de uno en uno.** Los comandos que cambian la configuración bloquean un archivo, así que dos a la vez no pueden perder los cambios del otro.
 
 ## Límites
 
-- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables. Usa `accenv exec`: también cubre las rutas absolutas, y un agente que el grupo deja fuera no puede arrancar con ninguna cuenta.
+- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables. Usa `accenv exec`: también cubre las rutas absolutas, y Claude Code o Codex no pueden arrancar con ninguna cuenta si el grupo los deja fuera. Antigravity es la excepción, explicada abajo.
 - Las apps gráficas no suelen leer `~/.zshrc`. Dales la ruta completa, por ejemplo `~/.accenv/shims/claude-trabajo`.
 - Un alias de la shell con el mismo nombre que un ejecutable (por ejemplo un antiguo `alias claude-personal=...`) lo tapa en las shells interactivas. Quita el alias o llama a `\claude-personal`.
 - accenv controla el entorno del proceso, no los archivos de ajustes de los agentes. Los ajustes que eligen credenciales (por ejemplo `apiKeyHelper`, o un bloque `env` en el `.claude/settings.json` de un repositorio) siguen aplicando.
 - Claude Code guarda fuera de su carpeta los logins de Console sin clave y los perfiles de Anthropic (`~/.config/anthropic`), así que esos no quedan separados por cuenta.
 - Codex puede guardar el login en el llavero del sistema en vez de en `auth.json` (`cli_auth_credentials_store`). Entonces la separación depende de cómo nombre Codex esa entrada, y su documentación no lo explica.
-- Fuera de alcance: Antigravity (una única credencial en el llavero del sistema), Windows, interfaz gráfica y rotar cuentas al agotar los límites de uso.
+- Antigravity (`agy` 1.6 o posterior) guarda normalmente un único login en el llavero del sistema, compartido por todas las cuentas. En cada cuenta que no sea la habitual `~/.gemini`, accenv lo arranca con `--gemini_dir` y hace que guarde el login en un archivo dentro de la carpeta de la cuenta (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), como ya hace por SSH. Google no documenta ninguna de las dos opciones, así que una actualización podría romperlo; un `agy` que ya no conozca la opción se niega a arrancar.
+- Si un programa lanza `agy` por su ruta absoluta, no hay forma de indicarle la carpeta, ni siquiera con `accenv exec`. En ese caso accenv solo evita que use el login del llavero (salvo que el grupo use la cuenta habitual); si tienes un archivo de login en `~/.gemini`, sí lo usaría. Lánzalo como `agy`.
+- Los logins de los plugins de Antigravity (`~/.config/antigravity` o el llavero), su servicio de Remote Control y su app de escritorio no quedan separados por cuenta.
+- Fuera de alcance: Windows, interfaz gráfica y rotar cuentas al agotar los límites de uso.
 
 ## Alternativas
 
@@ -89,11 +93,12 @@ Otras herramientas resuelven problemas parecidos, varias de ellas antes y con m�
 | [ccdirenv](https://github.com/SuguruOoki/ccdirenv) | Ejecutables intermedios; archivo marcador, patrones de carpeta o el dueño del remoto de git, y si no, un perfil por defecto | Un perfil reúne una carpeta de Claude y otra de Codex | Las deja en la carpeta de cada perfil; `import` copia una carpeta existente |
 | [claude-swap](https://github.com/realiti4/claude-swap) | Cambia el login guardado, a mano o automáticamente cerca del límite de uso; `cswap run` arranca una cuenta en una sola terminal, y se puede asociar a una carpeta | No, solo Claude | Guarda su propia copia del login de cada cuenta |
 | [claude-code-account-switcher](https://github.com/Nemo-Illusionist/claude-code-account-switcher) | La carpeta en la que estás, con integración en la shell y un lanzador para los IDEs, y si no, una cuenta por defecto | No, solo Claude | Una carpeta por cuenta; `import` adopta una existente |
+| [agys](https://github.com/Andiedie/agys) | `agys work` arranca un perfil por terminal, o muestra un selector | No, solo Antigravity | Cada perfil guarda su login en un archivo de su carpeta, el mismo método que usa accenv |
 | [aiacc](https://github.com/CarlosDanielDev/aiacc) | Un lanzador por cuenta, elegido por nombre (`claude-work`) | No | Apunta `CLAUDE_CONFIG_DIR`/`CODEX_HOME` a la carpeta de la cuenta |
 | [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` con valores por defecto globales o por proyecto; cada perfil tiene su propia instalación del agente | No, un agente por perfil | Cada perfil tiene su propia carpeta del agente |
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Guarda y restaura los archivos de login para cambiar al instante, pensado para rotar suscripciones al llegar al límite; también perfiles aislados y asociaciones por proyecto | Por herramienta | Copia archivos de login dentro y fuera de un almacén |
 
-Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no traspasa sesiones, no soporta Gemini, Antigravity ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
+Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no traspasa sesiones, no soporta Gemini CLI ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
 
 ## Cómo se ha hecho
 

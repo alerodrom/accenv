@@ -2,18 +2,35 @@
 
 pub struct Agent {
     pub name: &'static str,
-    /// Variable the official CLI reads to find its state directory.
-    pub dir_var: &'static str,
-    /// Directory the CLI uses when `dir_var` is unset, relative to $HOME.
+    /// How to tell the official CLI which directory holds the account.
+    pub select: Select,
+    /// Directory the CLI uses when not told otherwise, relative to $HOME.
     pub default_dir: &'static str,
     /// Variables that would override the account's own login.
     pub conflicting: &'static [&'static str],
 }
 
+pub enum Select {
+    /// An environment variable. Reaches the CLI however it is started.
+    Var(&'static str),
+    /// A command-line option. Only reaches the CLI when accenv starts it.
+    Flag {
+        flag: &'static str,
+        /// Options always added with it.
+        with: &'static [&'static str],
+        /// Variable that keeps the login in the account's directory instead of a system
+        /// keyring entry shared by every account.
+        file_login_var: &'static str,
+        /// Options the user cannot pass, because they would move to another directory.
+        /// Written with '_'; the '-' spelling is refused too.
+        reserved: &'static [&'static str],
+    },
+}
+
 pub const AGENTS: &[Agent] = &[
     Agent {
         name: "claude",
-        dir_var: "CLAUDE_CONFIG_DIR",
+        select: Select::Var("CLAUDE_CONFIG_DIR"),
         default_dir: ".claude",
         // From https://code.claude.com/docs/en/authentication (precedence list) and
         // https://code.claude.com/docs/en/env-vars, checked 2026-12-21. Every one of
@@ -44,7 +61,7 @@ pub const AGENTS: &[Agent] = &[
     },
     Agent {
         name: "codex",
-        dir_var: "CODEX_HOME",
+        select: Select::Var("CODEX_HOME"),
         default_dir: ".codex",
         // From https://learn.chatgpt.com/docs/auth and
         // https://learn.chatgpt.com/docs/config-file/environment-variables, checked
@@ -58,6 +75,23 @@ pub const AGENTS: &[Agent] = &[
             "OPENAI_FEDERATION_RULE_ID",
             "OPENAI_IDENTITY_TOKEN_FILE",
         ],
+    },
+    // Antigravity. Google does not document --gemini_dir or the file login variable, so
+    // this was checked by hand with agy 1.6.1 on Linux (2026-12-21): each directory only
+    // reads its own login, and an unknown option makes agy fail instead of ignoring it.
+    Agent {
+        name: "agy",
+        select: Select::Flag {
+            flag: "--gemini_dir",
+            // Don't attach to a shared agy server started earlier (needs agy 1.6).
+            with: &["--no-server"],
+            file_login_var: "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+            reserved: &["gemini_dir", "app_data_dir"],
+        },
+        default_dir: ".gemini",
+        // From https://antigravity.google/docs/install, checked 2026-12-21, except the
+        // base URL, which agy reads but that page does not list.
+        conflicting: &["AGY_ADC_AUTH", "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"],
     },
 ];
 

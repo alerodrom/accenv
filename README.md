@@ -2,9 +2,9 @@
 
 **English** · [Español](README.es.md)
 
-Account groups for AI coding agent CLIs (Claude Code and Codex). A group says which account each agent uses, and accenv turns it into real executables, such as `claude-work` or `codex-client-x`, that behave the same from your terminal, a script or an orchestrator. If accenv cannot tell which account you meant, it stops with an error instead of guessing.
+Account groups for AI coding agent CLIs (Claude Code, Codex and Antigravity). A group says which account each agent uses, and accenv turns it into real executables, such as `claude-work` or `codex-client-x`, that behave the same from your terminal, a script or an orchestrator. If accenv cannot tell which account you meant, it stops with an error instead of guessing.
 
-> Status: early. Tested on Linux. macOS runs in CI but has not been tried by hand yet. Windows is not supported.
+> Status: early. Tested on Linux with fake CLIs. Antigravity support is new: the separation was checked with the real `agy` 1.6.1, but not yet with signed-in accounts. macOS runs in CI but has not been tried by hand yet. Windows is not supported.
 
 ## The problem it solves
 
@@ -22,11 +22,12 @@ echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # at the end of the
 accenv account add claude work     --dir ~/.claude
 accenv account add claude personal --dir ~/.claude-personal
 accenv account add codex  work     --dir ~/.codex
+accenv account add agy    work     --dir ~/.gemini   # Antigravity
 
-# Groups. An agent you don't mention gets a new account named after the group.
+# Groups. An installed agent you don't mention gets a new account named after the group.
 accenv new work
 accenv new personal codex=work        # personal Claude, but the work Codex login
-accenv new client-x codex=none        # Claude only
+accenv new client-x codex=none agy=none   # Claude only
 
 claude-client-x                       # first run: log in once
 
@@ -63,21 +64,24 @@ An agent and everything it starts stay in one group, whichever rule chose it: ac
 
 ## Security
 
-- **Credentials are never read, copied or moved.** accenv only tells the official CLI which folder to use (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and then replaces itself with that CLI. A test checks that a credentials file with no read permission is never needed and never copied.
-- **Variables that would override the login are removed** before the CLI starts, with a warning that names them but never shows their values (`ACCENV_QUIET=1` hides it). Commands the agent runs won't see them either. The list comes from the official docs ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth)): API keys, auth and OAuth tokens, base URLs, custom headers, Anthropic profiles and workload identity, and the cloud provider switches. To keep one on purpose, add `keep_env = ["OPENAI_API_KEY"]` to that account in `~/.accenv/config.toml`.
+- **Credentials are never read, copied or moved.** accenv only tells the official CLI which folder to use (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the `--gemini_dir` option for Antigravity) and then replaces itself with that CLI. A test checks that a credentials file with no read permission is never needed and never copied.
+- **Variables that would override the login are removed** before the CLI starts, with a warning that names them but never shows their values (`ACCENV_QUIET=1` hides it). Commands the agent runs won't see them either. The list comes from the official docs ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): API keys, auth and OAuth tokens, base URLs, custom headers, Anthropic profiles and workload identity, and the cloud provider switches. To keep one on purpose, add `keep_env = ["OPENAI_API_KEY"]` to that account in `~/.accenv/config.toml`.
 - **`.agent-profile` holds only a group name**, so a cloned repository cannot inject arguments, paths or variables. Anything else in it is an error.
 - **Groups point to accounts.** Deleting a group keeps its accounts, and forgetting an account keeps its folder.
 - **Config changes are serialized.** Commands that change the configuration take a file lock, so two running at once cannot lose each other's changes.
 
 ## Limits
 
-- A program that starts the official CLI by its absolute path bypasses the executables. Use `accenv exec`: it covers absolute paths too, and an agent the group leaves out cannot start with any account.
+- A program that starts the official CLI by its absolute path bypasses the executables. Use `accenv exec`: it covers absolute paths too, and Claude Code or Codex cannot start with any account if the group leaves them out. Antigravity is the exception, see below.
 - GUI apps usually don't read `~/.zshrc`. Give them the full path, for example `~/.accenv/shims/claude-work`.
 - A shell alias with the same name as an executable (for example an old `alias claude-personal=...`) hides it in interactive shells. Remove the alias or call `\claude-personal`.
 - accenv controls the environment of the process, not the agents' settings files. Settings that choose credentials (for example `apiKeyHelper`, or an `env` block in a repository's `.claude/settings.json`) still apply.
 - Claude Code keeps keyless Console logins and Anthropic profiles (`~/.config/anthropic`) outside its config folder, so those are not separated per account.
 - Codex can store its login in the OS keyring instead of `auth.json` (`cli_auth_credentials_store`). The separation then depends on how Codex keys that entry, which its docs don't describe.
-- Out of scope: Antigravity (one credential in the system keychain), Windows, a GUI, and rotating accounts when usage limits run out.
+- Antigravity (`agy` 1.6 or newer) normally keeps one login in the system keyring, shared by every account. For each account other than the default `~/.gemini`, accenv starts it with `--gemini_dir` and makes it keep the login in a file inside the account's folder (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), as it already does over SSH. Google documents neither switch, so an update could break this; an `agy` that no longer knows the option refuses to start.
+- A program that starts `agy` by its absolute path cannot be told which folder to use, not even under `accenv exec`. There, accenv only keeps it away from the login in the keyring (unless the group uses the default account); it would still use a login file in `~/.gemini` if you have one. Start it as `agy`.
+- Logins of Antigravity plugins (`~/.config/antigravity` or the keyring), its Remote Control service and its desktop app are not separated per account.
+- Out of scope: Windows, a GUI, and rotating accounts when usage limits run out.
 
 ## Alternatives
 
@@ -89,11 +93,12 @@ Other tools solve related problems, several of them earlier and with more featur
 | [ccdirenv](https://github.com/SuguruOoki/ccdirenv) | Shims; marker file, folder globs or the git remote's owner, then a default profile | One profile holds a Claude and a Codex folder | Leaves them in each profile's folder; `import` copies an existing folder |
 | [claude-swap](https://github.com/realiti4/claude-swap) | Switches the stored login, by hand or automatically near a usage limit; `cswap run` starts one account in one terminal, optionally mapped to a folder | No, Claude only | Keeps its own copy of each account's login |
 | [claude-code-account-switcher](https://github.com/Nemo-Illusionist/claude-code-account-switcher) | The folder you are in, through a shell hook and a wrapper for IDEs, then a default account | No, Claude only | One config folder per account; `import` adopts an existing one |
+| [agys](https://github.com/Andiedie/agys) | `agys work` starts one profile per terminal, or a picker | No, Antigravity only | Each profile keeps its login in a file in its own folder, the same method accenv uses |
 | [aiacc](https://github.com/CarlosDanielDev/aiacc) | One launcher per account, chosen by name (`claude-work`) | No | Points `CLAUDE_CONFIG_DIR`/`CODEX_HOME` at the account folder |
 | [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` with global or per-project defaults; each profile has its own agent install | No, one agent per profile | Each profile has its own agent home |
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Backs up and restores auth files to switch instantly, aimed at rotating subscriptions when limits hit; also isolated profiles and project associations | Per tool | Copies auth files in and out of a vault |
 
-Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no session hand-off, no Gemini, Antigravity or Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
+Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no session hand-off, no Gemini CLI, no Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
 
 ## How this was built
 

@@ -14,7 +14,7 @@ These rules come from the project owner. They are not negotiable.
 
 - Creating the GitHub repository, pushing, or making it public.
 - Publishing to crates.io or creating a release.
-- Touching `~/.zshrc`, `~/.claude*`, `~/.codex`, or installing accenv on the owner's machine.
+- Touching `~/.zshrc`, `~/.claude*`, `~/.codex`, `~/.gemini`, or installing accenv on the owner's machine.
 
 ## Before you finish
 
@@ -24,4 +24,4 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Out of scope: Antigravity, Windows, GUI, rotating accounts when limits run out.
+Out of scope: Windows, GUI, rotating accounts when limits run out.

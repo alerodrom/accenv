@@ -19,7 +19,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Create a group. Agents you don't mention get their own new account
+    /// Create a group. Installed agents you don't mention get their own new account
     New {
         group: String,
         /// claude=<account> reuses an account; claude=none leaves the agent out
@@ -143,6 +143,7 @@ fn run() -> Result<(), String> {
             for agent in AGENTS {
                 let account = match members.iter().find(|(a, _)| a == agent.name) {
                     Some((_, acc)) => acc.clone(),
+                    None if launch::real_binary(&cfg, agent).is_err() => continue,
                     None => {
                         if cfg.account(agent.name, &group).is_err() {
                             cfg.add_account(agent.name, &group, None)?;
@@ -151,6 +152,13 @@ fn run() -> Result<(), String> {
                     }
                 };
                 assign(&mut cfg, &group, agent.name, &account)?;
+            }
+            if cfg.groups[&group].is_empty() {
+                let known: Vec<_> = AGENTS.iter().map(|a| a.name).collect();
+                return Err(format!(
+                    "group '{group}' would have no agents. Install one ({}) or name an account",
+                    known.join(", ")
+                ));
             }
             commit(&cfg)?;
             print_group(&cfg, &group);
@@ -344,6 +352,10 @@ fn doctor(cfg: &Config) -> Result<(), String> {
     for agent in AGENTS {
         match launch::real_binary(cfg, agent) {
             Ok(p) => report(p.is_file(), format!("{}: {}", agent.name, p.display())),
+            Err(_) if !cfg.groups.values().any(|m| m.contains_key(agent.name)) => report(
+                true,
+                format!("{}: not installed, no group uses it", agent.name),
+            ),
             Err(e) => report(false, e),
         }
     }
