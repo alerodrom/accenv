@@ -15,7 +15,7 @@ accenv combines accounts from different agents into named groups and makes the c
 ## Quick example
 
 ```sh
-cargo install --path .
+cargo install --git https://github.com/alerodrom/accenv --locked   # needs Rust 1.89
 echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # at the end of the file
 
 # Register logins you already have, in place. Nothing is moved or copied.
@@ -38,6 +38,7 @@ accenv exec client-x -- my-orchestrator   # any program, with the group applied
 
 accenv set client-x codex=work        # change a member (codex=none removes it)
 accenv rm client-x                    # deletes the group, never the accounts
+accenv status                         # which login each account has
 accenv doctor                         # checks PATH, CLIs, account folders, executables
 accenv regen                          # rewrites the executables, groups untouched
 ```
@@ -62,22 +63,31 @@ If no rule applies, the group does not exist, or the group has no account for th
 
 An agent and everything it starts stay in one group, whichever rule chose it: accenv passes `AGENT_PROFILE` on, so a Codex launched from that agent uses the same group even in another folder with its own `.agent-profile`. To change group on purpose, call it by name, such as `codex-personal`.
 
+## What each account has of its own
+
+An account folder holds more than the login: settings, skills, agents, commands, plugins, the personal `CLAUDE.md`/`AGENTS.md`, what the agent remembers about each project, and history. A skill installed in one account is not in the others, and a new account starts empty. accenv never shares or syncs any of it, because settings can choose credentials and memory can hold private work details. What works well instead:
+
+- **Project knowledge and skills:** keep them in the repository (`AGENTS.md`, a `CLAUDE.md` that contains `@AGENTS.md`, `.claude/skills/`), so every agent and account sees them.
+- **Your own preferences:** write a small file and import it from each account's personal `CLAUDE.md`.
+- **Don't link whole account folders or settings files** to each other: one account could end up using another's credentials.
+
 ## Security
 
 - **Credentials are never read, copied or moved.** accenv only tells the official CLI which folder to use (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the `--gemini_dir` option for Antigravity) and then replaces itself with that CLI. A test checks that a credentials file with no read permission is never needed and never copied.
-- **Variables that would override the login are removed** before the CLI starts, with a warning that names them but never shows their values (`ACCENV_QUIET=1` hides it). Commands the agent runs won't see them either. The list comes from the official docs ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): API keys, auth and OAuth tokens, base URLs, custom headers, Anthropic profiles and workload identity, and the cloud provider switches. To keep one on purpose, add `keep_env = ["OPENAI_API_KEY"]` to that account in `~/.accenv/config.toml`.
+- **Variables that would override the login are removed** before the CLI starts, with a warning that names them but never shows their values (`ACCENV_QUIET=1` hides it). Commands the agent runs won't see them either. The list comes from tests with the real Claude Code and from the official docs ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): API keys, auth and OAuth tokens, base URLs, custom headers, Anthropic profiles and workload identity, and the cloud provider switches. To keep one on purpose, add `keep_env = ["OPENAI_API_KEY"]` to that account in `~/.accenv/config.toml`.
 - **`.agent-profile` holds only a group name**, so a cloned repository cannot inject arguments, paths or variables. Anything else in it is an error.
 - **Groups point to accounts.** Deleting a group keeps its accounts, and forgetting an account keeps its folder.
 - **Config changes are serialized.** Commands that change the configuration take a file lock, so two running at once cannot lose each other's changes.
 
 ## Limits
 
-- A program that starts the official CLI by its absolute path bypasses the executables. Use `accenv exec`: it covers absolute paths too, and Claude Code or Codex cannot start with any account if the group leaves them out. Antigravity is the exception, see below.
+- A program that starts the official CLI by its absolute path bypasses the executables, unless an agent started by accenv launched it. Use `accenv exec`: it covers absolute paths too, and Claude Code or Codex cannot start with any account if the group leaves them out. Antigravity is the exception, see below.
 - GUI apps usually don't read `~/.zshrc`. Give them the full path, for example `~/.accenv/shims/claude-work`.
+- An app that manages accounts itself and sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (Orca, for example) is overridden: the group decides. To keep using that app's login, register the folder it uses.
 - A shell alias with the same name as an executable (for example an old `alias claude-personal=...`) hides it in interactive shells. Remove the alias or call `\claude-personal`.
 - accenv controls the environment of the process, not the agents' settings files. Settings that choose credentials (for example `apiKeyHelper`, or an `env` block in a repository's `.claude/settings.json`) still apply.
 - Claude Code keeps keyless Console logins and Anthropic profiles (`~/.config/anthropic`) outside its config folder, so those are not separated per account.
-- Codex can store its login in the OS keyring instead of `auth.json` (`cli_auth_credentials_store`). The separation then depends on how Codex keys that entry, which its docs don't describe.
+- Codex can store its login in the OS keyring instead of `auth.json` (`cli_auth_credentials_store`). Its [source code](https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs) gives each `CODEX_HOME` its own entry, so accounts stay separate, but moving the folder loses the login.
 - Antigravity (`agy` 1.6 or newer) normally keeps one login in the system keyring, shared by every account. For each account other than the default `~/.gemini`, accenv starts it with `--gemini_dir` and makes it keep the login in a file inside the account's folder (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), as it already does over SSH. Google documents neither switch, so an update could break this; an `agy` that no longer knows the option refuses to start.
 - A program that starts `agy` by its absolute path cannot be told which folder to use, not even under `accenv exec`. There, accenv only keeps it away from the login in the keyring (unless the group uses the default account); it would still use a login file in `~/.gemini` if you have one. Start it as `agy`.
 - Logins of Antigravity plugins (`~/.config/antigravity` or the keyring), its Remote Control service and its desktop app are not separated per account.
@@ -99,6 +109,15 @@ Other tools solve related problems, several of them earlier and with more featur
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Backs up and restores auth files to switch instantly, aimed at rotating subscriptions when limits hit; also isolated profiles and project associations | Per tool | Copies auth files in and out of a vault |
 
 Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no session hand-off, no Gemini CLI, no Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
+
+## Uninstall
+
+```sh
+rm -rf ~/.accenv/shims ~/.accenv/config.toml ~/.accenv/.lock
+cargo uninstall accenv        # and remove the PATH line from your shell's file
+```
+
+Folders you registered with `--dir` stay as they were. Accounts created by accenv, with their logins and history, are in `~/.accenv/accounts`: delete that folder only if you no longer want them.
 
 ## How this was built
 

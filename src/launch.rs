@@ -2,6 +2,7 @@
 
 use crate::agent::{self, Agent, Select, AGENTS};
 use crate::config::{check_name, home, root, Account, Config};
+use crate::shims::is_shim;
 use serde::Serialize;
 use std::ffi::OsString;
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
@@ -86,14 +87,22 @@ pub fn resolve(cfg: &Config, agent_name: &str, explicit: Option<&str>) -> Result
 /// The official CLI: first match on PATH that is not one of our own shims.
 pub fn real_binary(cfg: &Config, agent: &Agent) -> Result<PathBuf, String> {
     if let Some(p) = cfg.binaries.get(agent.name) {
-        return crate::config::expand(p);
+        let p = crate::config::expand(p)?;
+        if is_shim(&p) {
+            return Err(format!(
+                "binaries.{} in config.toml must be the official CLI, not an accenv executable",
+                agent.name
+            ));
+        }
+        return Ok(p);
     }
     let shims = root()?.join("shims");
     let shims = shims.canonicalize().unwrap_or(shims);
     env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .filter(|d| d.canonicalize().map_or(true, |d| d != shims))
         .map(|d| d.join(agent.name))
-        .find(|f| is_executable(f))
+        // The shims of another accenv folder would come back here, forever.
+        .find(|f| is_executable(f) && !is_shim(f))
         .ok_or_else(|| format!("the official '{0}' CLI is not on PATH. Install it, or set binaries.{0} in config.toml", agent.name))
 }
 
@@ -112,6 +121,14 @@ fn is_executable(f: &Path) -> bool {
 /// Point `cmd` at one account: select its directory, clear variables that would win over
 /// its login. Returns the options the agent itself must be started with, if it needs any.
 fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<Vec<OsString>, String> {
+    let options = select(cmd, agent, account)?;
+    let cleared = clear_conflicting(cmd, agent, &account.keep_env);
+    warn(&cleared, &format!("so {} uses its own account", agent.name));
+    Ok(options)
+}
+
+/// Select an account's directory. Returns options like `apply`.
+fn select(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<Vec<OsString>, String> {
     // For the CLI's own default directory, select nothing: its login may be in a system
     // keyring entry that is only found that way, so selecting it would look logged out.
     let default = account.dir == home()?.join(agent.default_dir);
@@ -147,12 +164,6 @@ fn apply(cmd: &mut Command, agent: &Agent, account: &Account) -> Result<Vec<OsSt
             options.extend(with.iter().map(OsString::from));
         }
     }
-    clear_conflicting(
-        cmd,
-        agent,
-        &account.keep_env,
-        &format!("so {} uses its own account", agent.name),
-    );
     Ok(options)
 }
 
@@ -179,8 +190,8 @@ fn check_args(agent: &Agent, args: &[OsString]) -> Result<(), String> {
     Ok(())
 }
 
-/// Make sure an agent the group leaves out cannot start with some other account, even
-/// if it is started by its absolute path. Leaving its variable unset would mean the
+/// Make sure an agent the group leaves out cannot find some other account, even if it is
+/// started by its absolute path. Leaving its variable unset would mean the
 /// CLI's default account, so point it at a folder that cannot exist or be created
 /// (/dev/null is not a directory) and whose name explains the CLI's error.
 fn block(cmd: &mut Command, agent: &Agent, group: &str) {
@@ -192,17 +203,10 @@ fn block(cmd: &mut Command, agent: &Agent, group: &str) {
         // No variable selects the directory. At least keep it away from the keyring.
         Select::Flag { file_login_var, .. } => cmd.env(file_login_var, "true"),
     };
-    clear_conflicting(
-        cmd,
-        agent,
-        &[],
-        &format!("because group '{group}' has no {} account", agent.name),
-    );
 }
 
-/// Clear the variables that would win over the account's login, naming them but never
-/// showing their values.
-fn clear_conflicting(cmd: &mut Command, agent: &Agent, keep: &[String], why: &str) {
+/// Clear the variables that would win over the account's login. Returns their names.
+fn clear_conflicting(cmd: &mut Command, agent: &Agent, keep: &[String]) -> Vec<&'static str> {
     let mut cleared = vec![];
     for var in agent.conflicting {
         if env::var_os(var).is_some() && !keep.iter().any(|k| k == var) {
@@ -210,9 +214,24 @@ fn clear_conflicting(cmd: &mut Command, agent: &Agent, keep: &[String], why: &st
             cleared.push(*var);
         }
     }
+    cleared
+}
+
+/// Name the cleared variables, but never show their values.
+fn warn(cleared: &[&str], why: &str) {
     if !cleared.is_empty() && env::var_os("ACCENV_QUIET").is_none() {
         eprintln!("accenv: ignoring {} {why}", cleared.join(", "));
     }
+}
+
+/// The official CLI's own command to say which login an account has.
+pub fn status_command(cfg: &Config, agent: &Agent, account: &Account) -> Result<Command, String> {
+    let mut cmd = Command::new(real_binary(cfg, agent)?);
+    let options = select(&mut cmd, agent, account)?;
+    clear_conflicting(&mut cmd, agent, &account.keep_env);
+    // From a neutral folder, so no project's settings change the answer.
+    cmd.args(options).args(agent.status).current_dir("/");
+    Ok(cmd)
 }
 
 /// Replaces this process, so signals, exit code and terminal are the CLI's own.
@@ -228,6 +247,18 @@ pub fn run_agent(
     let mut cmd = Command::new(&r.binary);
     let options = apply(&mut cmd, agent, cfg.account(name, &r.account)?)?;
     cmd.args(options).args(args);
+    // The other agents of the group, in case this one starts them by absolute path. Their
+    // conflicting variables stay: they may be there for the commands this agent runs.
+    let members = cfg.group(&r.group)?;
+    for other in AGENTS.iter().filter(|a| a.name != agent.name) {
+        let account = members
+            .get(other.name)
+            .map(|a| cfg.account(other.name, a))
+            .transpose()?;
+        if account.is_none_or(|a| select(&mut cmd, other, a).is_err()) {
+            block(&mut cmd, other, &r.group);
+        }
+    }
     // Agents started from this one stay in its group, even from another folder and
     // however the group was chosen. Only naming another group changes it.
     cmd.env(GROUP_VAR, &r.group);
@@ -250,7 +281,12 @@ pub fn run_in_group(cfg: &Config, group: &str, command: &[OsString]) -> Result<(
             Some(account) => {
                 apply(&mut cmd, agent, cfg.account(agent.name, account)?)?;
             }
-            None => block(&mut cmd, agent, group),
+            None => {
+                block(&mut cmd, agent, group);
+                let cleared = clear_conflicting(&mut cmd, agent, &[]);
+                let why = format!("because group '{group}' has no {} account", agent.name);
+                warn(&cleared, &why);
+            }
         }
     }
     let mut path = vec![root()?.join("shims")];

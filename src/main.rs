@@ -2,6 +2,7 @@ mod agent;
 mod config;
 mod launch;
 mod shims;
+mod status;
 
 use agent::AGENTS;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -60,6 +61,8 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<OsString>,
     },
+    /// Show which login each account has, asking the official CLIs
+    Status,
     /// Check the installation
     Doctor,
     /// Rewrite the executables (claude-<group>, ...) without changing any group
@@ -140,6 +143,7 @@ fn run() -> Result<(), String> {
                 cfg.account(agent, account)?;
             }
             cfg.groups.insert(group.clone(), Default::default());
+            let mut created = vec![];
             for agent in AGENTS {
                 let account = match members.iter().find(|(a, _)| a == agent.name) {
                     Some((_, acc)) => acc.clone(),
@@ -147,6 +151,7 @@ fn run() -> Result<(), String> {
                     None => {
                         if cfg.account(agent.name, &group).is_err() {
                             cfg.add_account(agent.name, &group, None)?;
+                            created.push(format!("{}-{group}", agent.name));
                         }
                         group.clone()
                     }
@@ -162,6 +167,13 @@ fn run() -> Result<(), String> {
             }
             commit(&cfg)?;
             print_group(&cfg, &group);
+            if !created.is_empty() {
+                println!(
+                    "\nNew accounts. Run each one once to sign in: {}\n\
+                     Each account has its own settings, skills, memory and history.",
+                    created.join(", ")
+                );
+            }
             path_hint(&cfg)
         }
         Cmd::Set { group, members } => {
@@ -264,6 +276,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Cmd::Exec { group, command } => launch::run_in_group(&cfg, &group, &command),
+        Cmd::Status => status::print(&cfg),
         Cmd::Doctor => doctor(&cfg),
         Cmd::Regen => {
             let n = shims::sync(&cfg)?;

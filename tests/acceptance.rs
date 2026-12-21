@@ -536,6 +536,12 @@ const CLAUDE_OVERRIDES: &[&str] = &[
     "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_ANTHROPIC_AWS",
     "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+    // Not in the docs, but seen to change the login with the real CLI.
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+    "ANTHROPIC_UNIX_SOCKET",
 ];
 const CODEX_OVERRIDES: &[&str] = &[
     "OPENAI_API_KEY",
@@ -685,4 +691,126 @@ fn a_new_group_only_includes_the_agents_you_have() {
     fs::remove_file(m.path("bin/claude")).unwrap();
     fs::remove_file(m.path("bin/codex")).unwrap();
     assert!(!m.accenv(&["new", "empty"]).status.success());
+}
+
+#[test]
+fn an_agent_started_by_its_absolute_path_from_another_stays_in_the_group() {
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["new", "only-claude", "codex=none"]);
+    let real = m.path("bin/codex");
+    let args = ["spawn", real.to_str().unwrap()];
+    let codex = |shim: &str| {
+        let mut c = m.launch(shim, &args, "repo");
+        let o = c
+            .env("CODEX_HOME", "/someone/else")
+            .env("OPENAI_API_KEY", "for-my-project")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", err(&o));
+        out(&o).lines().last().unwrap().to_string()
+    };
+    let s = codex("claude-project-x");
+    assert!(s.contains(&m.account("codex", "personal")), "{s}");
+    // Keys of the other agents stay: commands Claude runs may need them.
+    assert!(s.contains("key=for-my-project"), "{s}");
+    let s = codex("claude-only-claude");
+    assert!(s.contains("only-claude-has-no-codex-account"), "{s}");
+}
+
+#[test]
+fn two_accenv_folders_on_path_never_call_each_other_forever() {
+    let m = Machine::new();
+    m.three_groups();
+    let second = m.path("second");
+    let o = m
+        .process(accenv_bin(), &["new", "work"], "repo")
+        .env("ACCENV_HOME", &second)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    let path = format!(
+        "{}:{}:{}:/usr/bin:/bin",
+        m.path("home/.accenv/shims").display(),
+        second.join("shims").display(),
+        m.path("bin").display()
+    );
+    let mut c = Command::new("timeout");
+    c.args(["5", m.shim("claude-work").to_str().unwrap()])
+        .env_clear()
+        .env("HOME", m.path("home"))
+        .env("PATH", path);
+    let s = out(&c.output().unwrap());
+    assert!(s.contains(&m.account("claude", "work")), "{s}");
+}
+
+#[test]
+fn a_new_empty_account_says_what_it_does_not_have() {
+    let m = Machine::new();
+    let s = m.ok(&["new", "work"]);
+    assert!(s.contains("sign in") && s.contains("skills"), "{s}");
+    let s = m.ok(&["new", "same", "claude=work", "codex=work", "agy=work"]);
+    assert!(!s.contains("sign in") && !s.contains("skills"), "{s}");
+}
+
+#[test]
+fn status_asks_each_official_cli_which_login_it_has() {
+    let m = Machine::new();
+    // Like the real ones: Claude answers in JSON, the others with text; all exit 1 when
+    // signed out. "Signed in" here means the account folder has a file called in.
+    m.executable(
+        "bin/claude",
+        r#"#!/bin/sh
+[ "$*" = "auth status" ] || exit 9
+[ -n "$ANTHROPIC_API_KEY" ] && exit 9
+[ -f "$CLAUDE_CONFIG_DIR/in" ] || { echo '{"loggedIn": false}'; exit 1; }
+echo '{"loggedIn": true, "email": "me@example.com", "orgName": "Acme", "orgId": "1", "subscriptionType": "max", "secret": "TOKEN"}'
+"#,
+    );
+    m.executable(
+        "bin/codex",
+        r#"#!/bin/sh
+[ "$*" = "login status" ] || exit 9
+[ -f "$CODEX_HOME/in" ] || { echo "Not logged in" >&2; exit 1; }
+echo "Logged in using an API key - sk-proj-***SECRET" >&2
+"#,
+    );
+    m.executable(
+        "bin/agy",
+        r#"#!/bin/sh
+[ "$2 $3 $4" = "--no-server login --status" ] || exit 9
+[ -f "${1#*=}/in" ] || { echo "Error: not signed in" >&2; exit 1; }
+echo "Signed in"
+"#,
+    );
+    m.ok(&["new", "work"]);
+    m.ok(&["new", "personal"]);
+    m.ok(&["new", "third", "claude=none", "codex=none"]);
+    for a in ["claude/work", "claude/personal", "codex/work", "agy/work"] {
+        fs::write(m.path("home/.accenv/accounts").join(a).join("in"), "").unwrap();
+    }
+    let o = m
+        .process(accenv_bin(), &["status"], "repo")
+        .env("ANTHROPIC_API_KEY", "stray")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    let s = out(&o);
+    let line = |agent: &str, account: &str| {
+        s.lines()
+            .find(|l| l.split_whitespace().take(2).eq([agent, account]))
+            .unwrap_or_else(|| panic!("no line for {agent} {account}: {s}"))
+            .to_string()
+    };
+    let claude = line("claude", "work");
+    for text in ["me@example.com", "Acme", "max"] {
+        assert!(claude.contains(text), "{claude}");
+    }
+    assert!(line("codex", "work").contains("signed in"), "{s}");
+    assert!(line("codex", "personal").contains("not signed in"), "{s}");
+    assert!(line("agy", "work").contains("signed in"), "{s}");
+    assert!(line("agy", "third").contains("not signed in"), "{s}");
+    assert!(!s.contains("SECRET") && !s.contains("TOKEN"), "{s}");
+    // Signing in twice with the same browser session is easy to do by mistake.
+    assert!(s.contains("same login"), "{s}");
 }

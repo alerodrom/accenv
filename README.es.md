@@ -15,7 +15,7 @@ accenv combina cuentas de agentes distintos en grupos con nombre y decide en cad
 ## Ejemplo rápido
 
 ```sh
-cargo install --path .
+cargo install --git https://github.com/alerodrom/accenv --locked   # necesita Rust 1.89
 echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # al final del archivo
 
 # Registrar los logins que ya tienes, sin moverlos ni copiarlos.
@@ -38,6 +38,7 @@ accenv exec cliente-x -- mi-orquestador   # cualquier programa, con el grupo apl
 
 accenv set cliente-x codex=trabajo    # cambiar un miembro (codex=none lo quita)
 accenv rm cliente-x                   # borra el grupo, nunca las cuentas
+accenv status                         # qué login tiene cada cuenta
 accenv doctor                         # revisa PATH, CLIs, carpetas y ejecutables
 accenv regen                          # rehace los ejecutables sin tocar los grupos
 ```
@@ -62,22 +63,31 @@ Si no aplica ninguna, si el grupo no existe o si el grupo no tiene cuenta para e
 
 Un agente y todo lo que arranque siguen en un mismo grupo, sea cual sea la regla que lo eligió: accenv les pasa `AGENT_PROFILE`, así que un Codex lanzado desde ese agente usa el mismo grupo aunque trabaje en otra carpeta con su propio `.agent-profile`. Para cambiar de grupo a propósito, llámalo por su nombre, como `codex-personal`.
 
+## Qué tiene cada cuenta por separado
+
+La carpeta de una cuenta guarda más que el login: ajustes, skills, agentes, comandos, plugins, el `CLAUDE.md`/`AGENTS.md` personal, lo que el agente recuerda de cada proyecto y el historial. Una skill instalada en una cuenta no está en las demás, y una cuenta nueva empieza vacía. accenv nunca comparte ni sincroniza nada de esto, porque los ajustes pueden elegir credenciales y la memoria puede contener datos privados del trabajo. Lo que sí funciona bien:
+
+- **Conocimiento y skills de un proyecto:** guárdalos en el repositorio (`AGENTS.md`, un `CLAUDE.md` que contenga `@AGENTS.md`, `.claude/skills/`), y así los ven todos los agentes y cuentas.
+- **Tus preferencias:** escribe un archivo pequeño e impórtalo desde el `CLAUDE.md` personal de cada cuenta.
+- **No enlaces entre sí carpetas de cuenta ni archivos de ajustes completos**: una cuenta podría acabar usando las credenciales de otra.
+
 ## Seguridad
 
 - **Nunca lee, copia ni mueve credenciales.** Solo indica al CLI oficial qué carpeta usar (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, o la opción `--gemini_dir` en Antigravity) y después se sustituye por él. Una prueba comprueba que nunca necesita ni copia un archivo de credenciales sin permiso de lectura.
-- **Quita las variables que se impondrían al login** antes de arrancar el CLI, con un aviso que las nombra pero nunca muestra su valor (`ACCENV_QUIET=1` lo silencia). Los comandos que ejecute el agente tampoco las verán. La lista sale de la documentación oficial ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): claves de API, tokens de autenticación y OAuth, URLs base, cabeceras propias, perfiles de Anthropic e identidad de carga de trabajo, y los interruptores de proveedores en la nube. Para conservar una a propósito, añade `keep_env = ["OPENAI_API_KEY"]` a esa cuenta en `~/.accenv/config.toml`.
+- **Quita las variables que se impondrían al login** antes de arrancar el CLI, con un aviso que las nombra pero nunca muestra su valor (`ACCENV_QUIET=1` lo silencia). Los comandos que ejecute el agente tampoco las verán. La lista sale de pruebas con el Claude Code real y de la documentación oficial ([Claude Code](https://code.claude.com/docs/en/authentication), [Codex](https://learn.chatgpt.com/docs/auth), [Antigravity](https://antigravity.google/docs/install)): claves de API, tokens de autenticación y OAuth, URLs base, cabeceras propias, perfiles de Anthropic e identidad de carga de trabajo, y los interruptores de proveedores en la nube. Para conservar una a propósito, añade `keep_env = ["OPENAI_API_KEY"]` a esa cuenta en `~/.accenv/config.toml`.
 - **`.agent-profile` solo contiene un nombre de grupo**, así que un repositorio clonado no puede colar argumentos, rutas ni variables. Cualquier otra cosa es un error.
 - **Los grupos apuntan a cuentas.** Borrar un grupo conserva sus cuentas, y olvidar una cuenta conserva su carpeta.
 - **Los cambios de configuración van de uno en uno.** Los comandos que cambian la configuración bloquean un archivo, así que dos a la vez no pueden perder los cambios del otro.
 
 ## Límites
 
-- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables. Usa `accenv exec`: también cubre las rutas absolutas, y Claude Code o Codex no pueden arrancar con ninguna cuenta si el grupo los deja fuera. Antigravity es la excepción, explicada abajo.
+- Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables, salvo que lo haya lanzado un agente arrancado por accenv. Usa `accenv exec`: también cubre las rutas absolutas, y Claude Code o Codex no pueden arrancar con ninguna cuenta si el grupo los deja fuera. Antigravity es la excepción, explicada abajo.
 - Las apps gráficas no suelen leer `~/.zshrc`. Dales la ruta completa, por ejemplo `~/.accenv/shims/claude-trabajo`.
+- Si una app gestiona las cuentas por su lado y define `CLAUDE_CONFIG_DIR` o `CODEX_HOME` (por ejemplo, Orca), manda el grupo. Para seguir usando el login de esa app, registra la carpeta que utiliza.
 - Un alias de la shell con el mismo nombre que un ejecutable (por ejemplo un antiguo `alias claude-personal=...`) lo tapa en las shells interactivas. Quita el alias o llama a `\claude-personal`.
 - accenv controla el entorno del proceso, no los archivos de ajustes de los agentes. Los ajustes que eligen credenciales (por ejemplo `apiKeyHelper`, o un bloque `env` en el `.claude/settings.json` de un repositorio) siguen aplicando.
 - Claude Code guarda fuera de su carpeta los logins de Console sin clave y los perfiles de Anthropic (`~/.config/anthropic`), así que esos no quedan separados por cuenta.
-- Codex puede guardar el login en el llavero del sistema en vez de en `auth.json` (`cli_auth_credentials_store`). Entonces la separación depende de cómo nombre Codex esa entrada, y su documentación no lo explica.
+- Codex puede guardar el login en el llavero del sistema en vez de en `auth.json` (`cli_auth_credentials_store`). Su [código fuente](https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/storage.rs) da a cada `CODEX_HOME` su propia entrada, así que las cuentas siguen separadas, pero si mueves la carpeta se pierde el login.
 - Antigravity (`agy` 1.6 o posterior) guarda normalmente un único login en el llavero del sistema, compartido por todas las cuentas. En cada cuenta que no sea la habitual `~/.gemini`, accenv lo arranca con `--gemini_dir` y hace que guarde el login en un archivo dentro de la carpeta de la cuenta (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`), como ya hace por SSH. Google no documenta ninguna de las dos opciones, así que una actualización podría romperlo; un `agy` que ya no conozca la opción se niega a arrancar.
 - Si un programa lanza `agy` por su ruta absoluta, no hay forma de indicarle la carpeta, ni siquiera con `accenv exec`. En ese caso accenv solo evita que use el login del llavero (salvo que el grupo use la cuenta habitual); si tienes un archivo de login en `~/.gemini`, sí lo usaría. Lánzalo como `agy`.
 - Los logins de los plugins de Antigravity (`~/.config/antigravity` o el llavero), su servicio de Remote Control y su app de escritorio no quedan separados por cuenta.
@@ -99,6 +109,15 @@ Otras herramientas resuelven problemas parecidos, varias de ellas antes y con m�
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Guarda y restaura los archivos de login para cambiar al instante, pensado para rotar suscripciones al llegar al límite; también perfiles aislados y asociaciones por proyecto | Por herramienta | Copia archivos de login dentro y fuera de un almacén |
 
 Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no traspasa sesiones, no soporta Gemini CLI ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
+
+## Desinstalar
+
+```sh
+rm -rf ~/.accenv/shims ~/.accenv/config.toml ~/.accenv/.lock
+cargo uninstall accenv        # y quita la línea del PATH del archivo de tu shell
+```
+
+Las carpetas que registraste con `--dir` se quedan como estaban. Las cuentas creadas por accenv, con sus logins e historial, están en `~/.accenv/accounts`: borra esa carpeta solo si ya no las quieres.
 
 ## Cómo se ha hecho
 

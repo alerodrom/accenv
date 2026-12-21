@@ -5,6 +5,9 @@ edition = "2021"
 rust-version = "1.89"
 description = "Account groups for AI agent CLIs: real executables, so scripts and orchestrators get the right account too."
 license = "MIT"
+repository = "https://github.com/alerodrom/accenv"
+keywords = ["claude", "codex", "antigravity", "accounts", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
