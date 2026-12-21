@@ -735,12 +735,22 @@ fn two_accenv_folders_on_path_never_call_each_other_forever() {
         second.join("shims").display(),
         m.path("bin").display()
     );
-    let mut c = Command::new("timeout");
-    c.args(["5", m.shim("claude-work").to_str().unwrap()])
-        .env_clear()
-        .env("HOME", m.path("home"))
-        .env("PATH", path);
-    let s = out(&c.output().unwrap());
+    let mut child = m
+        .launch("claude-work", &[], "repo")
+        .env("PATH", path)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Each call replaces the previous one, so stopping this process stops the loop.
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() >= 5 {
+            child.kill().unwrap();
+            panic!("the executables keep calling each other");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let s = out(&child.wait_with_output().unwrap());
     assert!(s.contains(&m.account("claude", "work")), "{s}");
 }
 
