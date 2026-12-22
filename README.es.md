@@ -1,9 +1,4 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-    <img alt="accenv" src="docs/images/logo-light.svg" height="72">
-  </picture>
-</h1>
+<h1><img alt="accenv" src="docs/images/logo.svg" height="92"></h1>
 
 [English](README.md) · **Español**
 
