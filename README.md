@@ -4,7 +4,9 @@
 
 Account groups for AI coding agent CLIs (Claude Code, Codex and Antigravity). A group says which account each agent uses, and accenv turns it into real executables, such as `claude-work` or `codex-client-x`, that behave the same from your terminal, a script or an orchestrator. If accenv cannot tell which account you meant, it stops with an error instead of guessing.
 
-> Status: early. Tried by hand on Linux and macOS 26 (Apple silicon) with two signed-in accounts each of Claude Code 2.1.355, Codex 0.179.0 and Antigravity 1.6, running at the same time without mixing, and next to Orca. Not checked yet: whether every login survives a reboot and several days of use. Windows is not supported.
+![Three groups: work uses the work account in Claude Code and Codex; personal mixes personal Claude Code and Antigravity with the work Codex; client-x only has Claude Code](docs/images/groups.svg)
+
+> Status: early. Tried by hand on Linux and macOS 26 (Apple silicon) with two signed-in accounts each of Claude Code 2.1.355, Codex 0.179.0 and Antigravity 1.6, running at the same time without mixing, and next to Orca. On macOS every login survived a reboot; several days of use are not checked yet. **Antigravity support is experimental**: it relies on options Google does not document. Windows is not supported.
 
 ## The problem it solves
 
@@ -43,6 +45,10 @@ accenv doctor                         # checks PATH, CLIs, account folders, exec
 accenv regen                          # rewrites the executables, groups untouched
 ```
 
+What it looks like, with invented accounts:
+
+![accenv status lists the login of each account; codex refuses to start in a folder whose group has no Codex account; claude refuses to start when no group is chosen](docs/images/terminal.svg)
+
 Shell completion:
 
 ```sh
@@ -72,7 +78,17 @@ path=(${path:#$HOME/.accenv/shims})
 if [[ -n $AGENT_PROFILE ]]; then path=($HOME/.accenv/shims $path); else path+=($HOME/.accenv/shims); fi
 ```
 
-Agents started from `claude-work` still stay in its group. Outside a group, `accenv use` and `.agent-profile` have no effect on the plain names; `accenv doctor` reminds you.
+Agents started from `claude-work` still stay in its group. Outside a group, `accenv use` and `.agent-profile` have no effect on the plain names; `accenv doctor` reminds you. [Using accenv with Orca](docs/orca.md) has the details, and how to open a session with a group from a script or another agent.
+
+## For AI agents
+
+[`skills/accenv/SKILL.md`](skills/accenv/SKILL.md) teaches an agent to start other agents with the right account, to stop when accenv refuses, and to leave credentials alone. It is a standard skill, so either of these works:
+
+```sh
+npx skills add alerodrom/accenv      # choose which agents get it
+```
+
+Or copy the `skills/accenv` folder into the skills folder of each account that needs it, such as `~/.claude/skills/`. Then ask for what you want: "open my personal Claude in this project, using accenv".
 
 ## What each account has of its own
 
@@ -89,6 +105,8 @@ An account folder holds more than the login: settings, skills, agents, commands,
 - **`.agent-profile` holds only a group name**, so a cloned repository cannot inject arguments, paths or variables. Anything else in it is an error.
 - **Groups point to accounts.** Deleting a group keeps its accounts, and forgetting an account keeps its folder.
 - **Config changes are serialized.** Commands that change the configuration take a file lock, so two running at once cannot lose each other's changes.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Limits
 
