@@ -116,24 +116,32 @@ pub fn problems(cfg: &Config) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// (is it on PATH?, what hides it). The shims must come before the official CLIs.
-pub fn path_problem(cfg: &Config) -> Result<Option<String>, String> {
+/// Where the shims are on PATH.
+pub enum OnPath {
+    First,
+    /// After an official CLI: a valid setup in which plain names skip accenv.
+    After(String),
+    Missing(String),
+}
+
+pub fn on_path(cfg: &Config) -> Result<OnPath, String> {
     let dir = root()?.join("shims");
     let dirs: Vec<PathBuf> = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
     let Some(pos) = dirs.iter().position(|d| *d == dir) else {
-        return Ok(Some(format!("{} is not on PATH", dir.display())));
+        return Ok(OnPath::Missing(format!("{} is not on PATH", dir.display())));
     };
     for agent in AGENTS {
         if let Ok(real) = crate::launch::real_binary(cfg, agent) {
             if dirs[..pos].iter().any(|d| real.parent() == Some(d)) {
-                return Ok(Some(format!(
-                    "{} comes before the shims on PATH",
-                    real.display()
+                return Ok(OnPath::After(format!(
+                    "{0} comes before the shims on PATH, so only names with a group, such as {1}-<group>, use accenv. Plain '{1}' ignores 'accenv use' and .agent-profile",
+                    real.display(),
+                    agent.name
                 )));
             }
         }
     }
-    Ok(None)
+    Ok(OnPath::First)
 }
 
 #[cfg(test)]

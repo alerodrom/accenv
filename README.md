@@ -63,6 +63,17 @@ If no rule applies, the group does not exist, or the group has no account for th
 
 An agent and everything it starts stay in one group, whichever rule chose it: accenv passes `AGENT_PROFILE` on, so a Codex launched from that agent uses the same group even in another folder with its own `.agent-profile`. To change group on purpose, call it by name, such as `codex-personal`.
 
+### Next to an app that manages accounts itself
+
+With the shims first on `PATH`, plain `claude`, `codex` and `agy` go through accenv, also when an app such as Orca starts them. The app's own account choice is then ignored, and Orca's Antigravity chats fail, because they pass their own `--gemini-dir`. To leave the plain names to the app and use accenv only through names with a group (`claude-work`), put this at the end of `~/.zshrc` instead of the `export PATH` line:
+
+```sh
+path=(${path:#$HOME/.accenv/shims})
+if [[ -n $AGENT_PROFILE ]]; then path=($HOME/.accenv/shims $path); else path+=($HOME/.accenv/shims); fi
+```
+
+Agents started from `claude-work` still stay in its group. Outside a group, `accenv use` and `.agent-profile` have no effect on the plain names; `accenv doctor` reminds you.
+
 ## What each account has of its own
 
 An account folder holds more than the login: settings, skills, agents, commands, plugins, the personal `CLAUDE.md`/`AGENTS.md`, what the agent remembers about each project, and history. A skill installed in one account is not in the others, and a new account starts empty. accenv never shares or syncs any of it, because settings can choose credentials and memory can hold private work details. What works well instead:
@@ -83,7 +94,7 @@ An account folder holds more than the login: settings, skills, agents, commands,
 
 - A program that starts the official CLI by its absolute path bypasses the executables, unless an agent started by accenv launched it. Use `accenv exec`: it covers absolute paths too, and Claude Code or Codex cannot start with any account if the group leaves them out. Antigravity is the exception, see below.
 - GUI apps usually don't read `~/.zshrc`. Give them the full path, for example `~/.accenv/shims/claude-work`.
-- An app that manages accounts itself and sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (Orca, for example) is overridden: the group decides. To keep using that app's login, register the folder it uses.
+- An app that manages accounts itself and sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (Orca, for example) is overridden when it starts an agent through accenv: the group decides. See [Next to an app that manages accounts itself](#next-to-an-app-that-manages-accounts-itself). To keep using that app's login, register the folder it uses.
 - A shell alias with the same name as an executable (for example an old `alias claude-personal=...`) hides it in interactive shells. Remove the alias or call `\claude-personal`.
 - accenv controls the environment of the process, not the agents' settings files. Settings that choose credentials (for example `apiKeyHelper`, or an `env` block in a repository's `.claude/settings.json`) still apply.
 - Claude Code keeps keyless Console logins and Anthropic profiles (`~/.config/anthropic`) outside its config folder, so those are not separated per account.

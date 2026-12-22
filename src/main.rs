@@ -7,6 +7,7 @@ mod status;
 use agent::AGENTS;
 use clap::{CommandFactory, Parser, Subcommand};
 use config::{check_name, Config};
+use shims::OnPath;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::{env, fs, process};
@@ -248,14 +249,14 @@ fn run() -> Result<(), String> {
             cfg.global = Some(group.clone());
             commit(&cfg)?;
             println!("Global default: {group}");
-            Ok(())
+            plain_names_hint(&cfg)
         }
         Cmd::Local { group } => {
             cfg.group(&group)?;
             fs::write(launch::GROUP_FILE, format!("{group}\n"))
                 .map_err(|e| format!("{}: {e}", launch::GROUP_FILE))?;
             println!("This folder now uses '{group}'");
-            Ok(())
+            plain_names_hint(&cfg)
         }
         Cmd::Which { agent, group, json } => {
             let r = launch::resolve(&cfg, &agent, group.as_deref())?;
@@ -335,12 +336,20 @@ fn print_group(cfg: &Config, group: &str) {
 }
 
 fn path_hint(cfg: &Config) -> Result<(), String> {
-    if let Some(p) = shims::path_problem(cfg)? {
+    if let OnPath::Missing(p) = shims::on_path(cfg)? {
         println!("\nNote: {p}. Add this at the end of ~/.zshrc or ~/.bashrc:");
         println!(
             "  export PATH=\"{}:$PATH\"",
             config::root()?.join("shims").display()
         );
+    }
+    Ok(())
+}
+
+/// A default group does nothing for plain names that never reach accenv.
+fn plain_names_hint(cfg: &Config) -> Result<(), String> {
+    if let OnPath::After(note) = shims::on_path(cfg)? {
+        println!("Note: {note}");
     }
     Ok(())
 }
@@ -351,9 +360,10 @@ fn doctor(cfg: &Config) -> Result<(), String> {
         println!("{} {text}", if ok { "ok  " } else { "FAIL" });
         bad += !ok as u32;
     };
-    match shims::path_problem(cfg)? {
-        Some(p) => report(false, p),
-        None => report(true, "shims come first on PATH".into()),
+    match shims::on_path(cfg)? {
+        OnPath::First => report(true, "shims come first on PATH".into()),
+        OnPath::After(note) => report(true, note),
+        OnPath::Missing(p) => report(false, p),
     }
     let problems = shims::problems(cfg)?;
     if problems.is_empty() {

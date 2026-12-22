@@ -205,6 +205,17 @@ fn block(cmd: &mut Command, agent: &Agent, group: &str) {
     };
 }
 
+/// Inside a group, plain names such as `agy` must mean the group's account, wherever the
+/// user put the shims on PATH.
+fn shims_first(cmd: &mut Command) -> Result<(), String> {
+    let shims = root()?.join("shims");
+    let old = env::var_os("PATH").unwrap_or_default();
+    let rest = env::split_paths(&old).filter(|d| *d != shims);
+    let path = env::join_paths(std::iter::once(shims.clone()).chain(rest));
+    cmd.env("PATH", path.map_err(|e| e.to_string())?);
+    Ok(())
+}
+
 /// Clear the variables that would win over the account's login. Returns their names.
 fn clear_conflicting(cmd: &mut Command, agent: &Agent, keep: &[String]) -> Vec<&'static str> {
     let mut cleared = vec![];
@@ -262,6 +273,7 @@ pub fn run_agent(
     // Agents started from this one stay in its group, even from another folder and
     // however the group was chosen. Only naming another group changes it.
     cmd.env(GROUP_VAR, &r.group);
+    shims_first(&mut cmd)?;
     Err(format!("{}: {}", r.binary.display(), cmd.exec()))
 }
 
@@ -289,8 +301,6 @@ pub fn run_in_group(cfg: &Config, group: &str, command: &[OsString]) -> Result<(
             }
         }
     }
-    let mut path = vec![root()?.join("shims")];
-    path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
-    cmd.env("PATH", env::join_paths(path).map_err(|e| e.to_string())?);
+    shims_first(&mut cmd)?;
     Err(format!("{}: {}", command[0].to_string_lossy(), cmd.exec()))
 }

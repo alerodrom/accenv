@@ -824,3 +824,51 @@ echo "Signed in"
     // Signing in twice with the same browser session is easy to do by mistake.
     assert!(s.contains("same login"), "{s}");
 }
+
+#[test]
+fn with_the_shims_last_on_path_only_names_with_a_group_use_accenv() {
+    let m = Machine::new();
+    m.three_groups();
+    m.ok(&["new", "only-claude", "codex=none", "agy=none"]);
+    let shims = m.path("home/.accenv/shims");
+    let path = format!(
+        "{}:/usr/bin:/bin:{}",
+        m.path("bin").display(),
+        shims.display()
+    );
+    let run = |program: &Path, args: &[&str]| {
+        let mut c = m.process(program, args, "repo");
+        c.env("PATH", &path).output().unwrap()
+    };
+    let last = |o: Output| out(&o).lines().last().unwrap_or_default().to_string();
+    // Whatever an agent starts by its plain name stays in the group.
+    for agent in ["claude", "codex", "agy"] {
+        let s = last(run(&m.shim("claude-project-x"), &["spawn", agent]));
+        let account = if agent == "codex" {
+            "personal"
+        } else {
+            "project-x"
+        };
+        assert!(s.contains(&m.account(agent, account)), "{agent}: {s}");
+    }
+    let o = run(&m.shim("claude-only-claude"), &["spawn", "agy"]);
+    assert!(!o.status.success(), "{}", out(&o));
+    // Agents starting agents do not make PATH grow.
+    let s = last(run(
+        &m.shim("claude-work"),
+        &["spawn", "codex", "spawn", "sh", "-c", "echo \"$PATH\""],
+    ));
+    let shims = shims.to_str().unwrap();
+    assert!(s.starts_with(shims) && s.matches(shims).count() == 1, "{s}");
+    // It is a valid setup, but it must be said, also when choosing a default.
+    let o = run(accenv_bin(), &["doctor"]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    for args in [&["doctor"][..], &["use", "work"], &["local", "work"]] {
+        let s = out(&run(accenv_bin(), args));
+        assert!(s.contains("only names with a group"), "{args:?}: {s}");
+    }
+    // Not being on PATH at all is still a problem.
+    let mut c = m.process(accenv_bin(), &["doctor"], "repo");
+    let o = c.env("PATH", m.path("bin")).output().unwrap();
+    assert!(!o.status.success(), "{}", out(&o));
+}

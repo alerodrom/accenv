@@ -63,6 +63,17 @@ Si no aplica ninguna, si el grupo no existe o si el grupo no tiene cuenta para e
 
 Un agente y todo lo que arranque siguen en un mismo grupo, sea cual sea la regla que lo eligió: accenv les pasa `AGENT_PROFILE`, así que un Codex lanzado desde ese agente usa el mismo grupo aunque trabaje en otra carpeta con su propio `.agent-profile`. Para cambiar de grupo a propósito, llámalo por su nombre, como `codex-personal`.
 
+### Junto a una app que gestiona las cuentas por su lado
+
+Con los ejecutables al principio del `PATH`, `claude`, `codex` y `agy` a secas pasan por accenv, también cuando los lanza una app como Orca. Entonces se ignora la cuenta elegida en la app, y los chats de Antigravity de Orca fallan, porque pasan su propio `--gemini-dir`. Para dejar los nombres a secas a la app y usar accenv solo con los nombres con grupo (`claude-trabajo`), pon esto al final de `~/.zshrc` en lugar de la línea `export PATH`:
+
+```sh
+path=(${path:#$HOME/.accenv/shims})
+if [[ -n $AGENT_PROFILE ]]; then path=($HOME/.accenv/shims $path); else path+=($HOME/.accenv/shims); fi
+```
+
+Los agentes lanzados desde `claude-trabajo` siguen en su grupo. Fuera de un grupo, `accenv use` y `.agent-profile` no afectan a los nombres a secas; `accenv doctor` te lo recuerda.
+
 ## Qué tiene cada cuenta por separado
 
 La carpeta de una cuenta guarda más que el login: ajustes, skills, agentes, comandos, plugins, el `CLAUDE.md`/`AGENTS.md` personal, lo que el agente recuerda de cada proyecto y el historial. Una skill instalada en una cuenta no está en las demás, y una cuenta nueva empieza vacía. accenv nunca comparte ni sincroniza nada de esto, porque los ajustes pueden elegir credenciales y la memoria puede contener datos privados del trabajo. Lo que sí funciona bien:
@@ -83,7 +94,7 @@ La carpeta de una cuenta guarda más que el login: ajustes, skills, agentes, com
 
 - Si un programa lanza el CLI oficial por su ruta absoluta, se salta los ejecutables, salvo que lo haya lanzado un agente arrancado por accenv. Usa `accenv exec`: también cubre las rutas absolutas, y Claude Code o Codex no pueden arrancar con ninguna cuenta si el grupo los deja fuera. Antigravity es la excepción, explicada abajo.
 - Las apps gráficas no suelen leer `~/.zshrc`. Dales la ruta completa, por ejemplo `~/.accenv/shims/claude-trabajo`.
-- Si una app gestiona las cuentas por su lado y define `CLAUDE_CONFIG_DIR` o `CODEX_HOME` (por ejemplo, Orca), manda el grupo. Para seguir usando el login de esa app, registra la carpeta que utiliza.
+- Si una app gestiona las cuentas por su lado y define `CLAUDE_CONFIG_DIR` o `CODEX_HOME` (por ejemplo, Orca) y lanza un agente a través de accenv, manda el grupo. Mira [Junto a una app que gestiona las cuentas por su lado](#junto-a-una-app-que-gestiona-las-cuentas-por-su-lado). Para seguir usando el login de esa app, registra la carpeta que utiliza.
 - Un alias de la shell con el mismo nombre que un ejecutable (por ejemplo un antiguo `alias claude-personal=...`) lo tapa en las shells interactivas. Quita el alias o llama a `\claude-personal`.
 - accenv controla el entorno del proceso, no los archivos de ajustes de los agentes. Los ajustes que eligen credenciales (por ejemplo `apiKeyHelper`, o un bloque `env` en el `.claude/settings.json` de un repositorio) siguen aplicando.
 - Claude Code guarda fuera de su carpeta los logins de Console sin clave y los perfiles de Anthropic (`~/.config/anthropic`), así que esos no quedan separados por cuenta.
