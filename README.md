@@ -4,7 +4,7 @@
 
 Account groups for AI coding agent CLIs (Claude Code, Codex and Antigravity). A group says which account each agent uses, and accenv turns it into real executables, such as `claude-work` or `codex-client-x`, that behave the same from your terminal, a script or an orchestrator. If accenv cannot tell which account you meant, it stops with an error instead of guessing.
 
-> Status: early. Tested on Linux with fake CLIs. Antigravity support is new: the separation was checked with the real `agy` 1.6.1, but not yet with signed-in accounts. macOS runs in CI but has not been tried by hand yet. Windows is not supported.
+> Status: early. Tried by hand on Linux and macOS 26 (Apple silicon) with two signed-in accounts each of Claude Code 2.1.355, Codex 0.179.0 and Antigravity 1.6, running at the same time without mixing, and next to Orca. Not checked yet: whether every login survives a reboot and several days of use. Windows is not supported.
 
 ## The problem it solves
 

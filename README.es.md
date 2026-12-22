@@ -4,7 +4,7 @@
 
 Grupos de cuentas para los CLIs de agentes de programación (Claude Code, Codex y Antigravity). Cada grupo dice qué cuenta usa cada agente, y accenv lo convierte en ejecutables reales, como `claude-trabajo` o `codex-cliente-x`, que funcionan igual desde tu terminal, un script o un orquestador. Si accenv no sabe qué cuenta querías, se para con un error en vez de adivinar.
 
-> Estado: temprano. Probado en Linux con CLIs simulados. Antigravity es nuevo: la separación se comprobó con el `agy` 1.6.1 real, pero aún no con cuentas con sesión iniciada. macOS pasa por la integración continua, pero aún no se ha probado a mano. Windows no está soportado.
+> Estado: inicial. Probado a mano en Linux y macOS 26 (Apple silicon) con dos cuentas con sesión iniciada de Claude Code 2.1.355, Codex 0.179.0 y Antigravity 1.6, funcionando a la vez sin mezclarse, y junto a Orca. Falta comprobar que todos los logins se conservan tras reiniciar y después de varios días de uso. Windows no está soportado.
 
 ## Qué resuelve
 
