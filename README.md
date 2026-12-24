@@ -115,6 +115,8 @@ accenv unshare claude personal        # separate again
 - Close the account's open sessions first; accenv refuses otherwise. Don't use the same conversation from two accounts at once.
 - Claude Code only for now. Switching is always your decision: accenv does not watch usage limits or change account by itself.
 
+It also works in terminal managers: see [Using accenv with herdr](docs/herdr.md).
+
 ## Security
 
 - **Credentials are never read, copied or moved.** accenv only tells the official CLI which folder to use (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the `--gemini_dir` option for Antigravity) and then replaces itself with that CLI. A test checks that a credentials file with no read permission is never needed and never copied.
