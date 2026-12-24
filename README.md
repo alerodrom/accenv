@@ -112,6 +112,7 @@ accenv unshare claude personal        # separate again
 - **Never shared:** logins, settings, skills and plugins. Permissions you save in a project (`.claude/settings.json` and `.claude/settings.local.json`) already apply to every account.
 - **Nothing is mixed or deleted.** What the first account had is set aside in `projects.before-sharing` and comes back when you stop. Conversations made while sharing stay with the second account.
 - **Think before sharing work and personal accounts:** anything said in one can be read, and sent to the provider, from the other.
+- **Claude asks before continuing with a different login.** If another email started the conversation, Claude Code 2.1.358 says so, because the other organization's admins may be able to read it. You can copy the conversation and continue, or continue and not be asked again for those two logins. In scripts (`-p`) it stops unless you add `--allow-account-switch`. accenv never answers this for you.
 - Close the account's open sessions first; accenv refuses otherwise. Don't use the same conversation from two accounts at once.
 - Claude Code only for now. Switching is always your decision: accenv does not watch usage limits or change account by itself.
 

@@ -32,7 +32,7 @@ If `accenv` is not found, try `~/.cargo/bin/accenv`. `accenv status` shows the e
 
 An agent started this way passes its group on: inside `claude-work`, `~/.accenv/shims/codex` uses the Codex account of `work`. To stay in your own group, do not name another one. `$AGENT_PROFILE` holds the current group.
 
-Accounts have separate conversations unless `accenv account ls` says one shares with another. Only then can `claude-<group> -c` continue what the other account was doing in the same folder. Suggest `accenv share` if the user wants that, but never run it on your own: it lets one account read the other's conversations.
+Accounts have separate conversations unless `accenv account ls` says one shares with another. Only then can `claude-<group> -c` continue what the other account was doing in the same folder. Suggest `accenv share` if the user wants that, but never run it on your own: it lets one account read the other's conversations. If Claude refuses because the session belongs to another login, stop and tell the user: never add `--allow-account-switch` on your own.
 
 ## In an Orca terminal
 

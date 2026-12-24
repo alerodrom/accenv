@@ -16,6 +16,8 @@ Then, in the same pane, leave with `/exit` and continue with the other account:
 claude-personal -c
 ```
 
+If the two accounts have different logins, Claude first asks whether to continue a conversation the other one started.
+
 `-c` continues the latest conversation in that folder, whichever of the two accounts it came from. To choose another one, use `claude-personal --resume`.
 
 ## After herdr restarts
