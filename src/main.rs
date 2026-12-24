@@ -130,6 +130,7 @@ fn run() -> Result<(), String> {
         return launch::run_agent(&Config::load()?, &agent, group, &raw[4..]);
     }
 
+    end_quietly_when_nobody_reads();
     let cli = Cli::parse();
     if let Cmd::Completions { shell } = cli.cmd {
         clap_complete::generate(shell, &mut Cli::command(), "accenv", &mut std::io::stdout());
@@ -276,13 +277,17 @@ fn run() -> Result<(), String> {
             with,
         } => {
             agent::find(&agent)?;
-            share::share(&mut cfg, &agent, &account, &with)?;
-            cfg.save()
+            let text = share::share(&mut cfg, &agent, &account, &with)?;
+            cfg.save()?;
+            println!("{text}");
+            Ok(())
         }
         Cmd::Unshare { agent, account } => {
             agent::find(&agent)?;
-            share::unshare(&mut cfg, &agent, &account)?;
-            cfg.save()
+            let text = share::unshare(&mut cfg, &agent, &account)?;
+            cfg.save()?;
+            println!("{text}");
+            Ok(())
         }
         Cmd::Use { group } => {
             cfg.group(&group)?;
@@ -329,6 +334,16 @@ fn run() -> Result<(), String> {
         }
         Cmd::Completions { .. } => unreachable!("handled above"),
     }
+}
+
+/// Rust ignores SIGPIPE, so `accenv status | head -1` would end in a panic message.
+fn end_quietly_when_nobody_reads() {
+    unsafe extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    const SIGPIPE: i32 = 13; // On Linux and macOS alike.
+    const SIG_DFL: usize = 0;
+    unsafe { signal(SIGPIPE, SIG_DFL) };
 }
 
 fn parse_members(items: &[String]) -> Result<Vec<(String, String)>, String> {

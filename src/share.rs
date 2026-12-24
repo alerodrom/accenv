@@ -12,7 +12,8 @@ use std::process::{Command, Stdio};
 const SHARED: &[&str] = &["projects", "file-history"];
 
 /// Make `name` use the conversations and memory of `with`. What `name` had is set aside.
-pub fn share(cfg: &mut Config, agent: &str, name: &str, with: &str) -> Result<(), String> {
+/// Returns what to tell the user once the configuration is saved.
+pub fn share(cfg: &mut Config, agent: &str, name: &str, with: &str) -> Result<String, String> {
     if agent != "claude" {
         return Err(format!("sharing works only for claude so far, not {agent}"));
     }
@@ -72,43 +73,44 @@ pub fn share(cfg: &mut Config, agent: &str, name: &str, with: &str) -> Result<()
         }
     }
     set(cfg, agent, name, Some(with.into()));
-    println!(
+    let mut text = format!(
         "{agent} account '{name}' now uses the conversations and memory of '{with}'.\n\
          Anything said in one can be read and continued from the other. Logins, settings and \
-         skills stay separate."
+         skills stay separate.\n"
     );
     for (_, _, aside) in todo.iter().filter(|(_, _, aside)| aside.exists()) {
-        println!("What '{name}' had is kept in {}", aside.display());
+        text += &format!("What '{name}' had is kept in {}\n", aside.display());
     }
-    println!("Go back with: accenv unshare {agent} {name}");
-    Ok(())
+    text += &format!("Go back with: accenv unshare {agent} {name}");
+    Ok(text)
 }
 
 /// Give `name` its own conversations back. The ones made while sharing stay with the host.
-pub fn unshare(cfg: &mut Config, agent: &str, name: &str) -> Result<(), String> {
+pub fn unshare(cfg: &mut Config, agent: &str, name: &str) -> Result<String, String> {
     let guest = cfg.account(agent, name)?.clone();
     let with = guest
         .shares_with
         .ok_or_else(|| format!("{agent} account '{name}' does not share with any other"))?;
     let host = cfg.account(agent, &with)?.clone();
     refuse_if_open(agent, name, &guest.dir)?;
+    let mut text = String::new();
     for item in SHARED {
         let path = guest.dir.join(item);
         unlink(&path, &host.dir.join(item), &set_aside(&path))?;
         if exists(&set_aside(&path)) {
-            println!(
-                "Note: {} was replaced by something else, so {} was left as it is",
+            text += &format!(
+                "Note: {} was replaced by something else, so {} was left as it is\n",
                 path.display(),
                 set_aside(&path).display()
             );
         }
     }
     set(cfg, agent, name, None);
-    println!(
+    text += &format!(
         "{agent} account '{name}' has its own conversations and memory again. The ones made \
          while sharing stay in '{with}'"
     );
-    Ok(())
+    Ok(text)
 }
 
 /// Accounts that use the conversations of `name`.

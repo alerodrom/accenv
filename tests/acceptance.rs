@@ -1038,3 +1038,15 @@ fn doctor_notices_when_the_shared_folder_is_no_longer_shared() {
     assert!(!o.status.success());
     assert!(out(&o).contains("no longer shared"), "{}", out(&o));
 }
+
+#[test]
+fn output_cut_short_by_another_program_is_not_an_error() {
+    let m = Machine::new();
+    m.three_groups();
+    // `accenv account ls | true`: nobody reads what it prints.
+    let mut c = m.process(accenv_bin(), &["account", "ls"], "repo");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let o = c.stdout(writer).output().unwrap();
+    assert!(!err(&o).contains("panicked"), "{}", err(&o));
+}
