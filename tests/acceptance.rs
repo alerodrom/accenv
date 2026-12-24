@@ -872,3 +872,169 @@ fn with_the_shims_last_on_path_only_names_with_a_group_use_accenv() {
     let o = c.env("PATH", m.path("bin")).output().unwrap();
     assert!(!o.status.success(), "{}", out(&o));
 }
+
+/// Two Claude accounts that already have a conversation each, plus a login and settings.
+fn two_used_accounts(m: &Machine) -> (PathBuf, PathBuf) {
+    m.ok(&["new", "work"]);
+    m.ok(&["new", "personal"]);
+    let dir = |name: &str| m.path("home/.accenv/accounts/claude").join(name);
+    for name in ["work", "personal"] {
+        fs::create_dir_all(dir(name).join("projects/repo/memory")).unwrap();
+        fs::write(dir(name).join("projects/repo/old.jsonl"), name).unwrap();
+        fs::write(dir(name).join("settings.json"), name).unwrap();
+        fs::write(dir(name).join(".credentials.json"), name).unwrap();
+        fs::set_permissions(
+            dir(name).join(".credentials.json"),
+            fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+    }
+    (dir("work"), dir("personal"))
+}
+
+#[test]
+fn accounts_share_nothing_unless_asked() {
+    let m = Machine::new();
+    let (work, personal) = two_used_accounts(&m);
+    fs::write(work.join("projects/repo/new.jsonl"), "x").unwrap();
+    assert!(!personal.join("projects/repo/new.jsonl").exists());
+    assert!(!personal.join("projects").is_symlink());
+    assert!(!m.ok(&["account", "ls"]).contains("shares"));
+}
+
+#[test]
+fn shared_accounts_see_the_same_conversations_and_memory_but_keep_their_own_login() {
+    let m = Machine::new();
+    let (work, personal) = two_used_accounts(&m);
+    let text = m.ok(&["share", "claude", "personal", "work"]);
+    assert!(text.contains("projects.before-sharing"), "{text}");
+
+    fs::write(personal.join("projects/repo/new.jsonl"), "from personal").unwrap();
+    fs::write(work.join("projects/repo/memory/MEMORY.md"), "from work").unwrap();
+    let read = |p: PathBuf| fs::read_to_string(p).unwrap();
+    assert_eq!(read(work.join("projects/repo/new.jsonl")), "from personal");
+    assert_eq!(
+        read(personal.join("projects/repo/memory/MEMORY.md")),
+        "from work"
+    );
+    // Undoing file changes needs this folder. Created here, because neither account had it.
+    fs::write(work.join("file-history/a"), "x").unwrap();
+    assert!(personal.join("file-history/a").exists());
+
+    for (dir, name) in [(&work, "work"), (&personal, "personal")] {
+        assert_eq!(read(dir.join("settings.json")), name);
+        assert!(!dir.join("settings.json").is_symlink());
+        assert!(!dir.join(".credentials.json").is_symlink());
+        let started = out(&m
+            .launch(&format!("claude-{name}"), &[], "repo")
+            .output()
+            .unwrap());
+        assert!(started.contains(&m.account("claude", name)), "{started}");
+    }
+    assert!(m
+        .ok(&["account", "ls"])
+        .contains("shares conversations with work"));
+    m.ok(&["doctor"]);
+    // Asking again changes nothing.
+    m.ok(&["share", "claude", "personal", "work"]);
+    assert_eq!(
+        read(personal.join("projects.before-sharing/repo/old.jsonl")),
+        "personal"
+    );
+}
+
+#[test]
+fn unsharing_gives_each_account_its_own_conversations_back() {
+    let m = Machine::new();
+    let (work, personal) = two_used_accounts(&m);
+    m.ok(&["share", "claude", "personal", "work"]);
+    fs::write(personal.join("projects/repo/new.jsonl"), "x").unwrap();
+    m.ok(&["unshare", "claude", "personal"]);
+
+    assert!(!personal.join("projects").is_symlink());
+    assert!(!personal.join("projects.before-sharing").exists());
+    let old = |d: &Path| fs::read_to_string(d.join("projects/repo/old.jsonl")).unwrap();
+    assert_eq!(old(&personal), "personal");
+    assert_eq!(old(&work), "work");
+    assert!(work.join("projects/repo/new.jsonl").exists());
+    assert!(!personal.join("projects/repo/new.jsonl").exists());
+    m.ok(&["doctor"]);
+    assert!(!m
+        .accenv(&["unshare", "claude", "personal"])
+        .status
+        .success());
+}
+
+#[test]
+fn sharing_refuses_anything_unclear_and_changes_nothing() {
+    let m = Machine::new();
+    let (_, personal) = two_used_accounts(&m);
+    let refused = |args: &[&str], why: &str| {
+        let o = m.accenv(args);
+        assert!(!o.status.success(), "{args:?}");
+        assert!(err(&o).contains(why), "{args:?}: {}", err(&o));
+        assert!(!personal.join("projects").is_symlink(), "{args:?}");
+    };
+    refused(&["share", "claude", "personal", "personal"], "itself");
+    refused(&["share", "claude", "personal", "nope"], "does not exist");
+    refused(&["share", "codex", "personal", "work"], "only for claude");
+
+    // A copy kept from before must never be overwritten, and nothing is left half done.
+    fs::create_dir(personal.join("file-history")).unwrap();
+    fs::create_dir(personal.join("file-history.before-sharing")).unwrap();
+    refused(&["share", "claude", "personal", "work"], "already exists");
+    assert!(personal.join("projects/repo/old.jsonl").exists());
+}
+
+#[test]
+fn an_account_others_share_with_cannot_be_forgotten_or_chained() {
+    let m = Machine::new();
+    two_used_accounts(&m);
+    m.ok(&["new", "third"]);
+    m.ok(&["share", "claude", "personal", "work"]);
+    for args in [
+        &["share", "claude", "third", "personal"][..],
+        &["share", "claude", "work", "third"],
+        &["share", "claude", "personal", "third"],
+    ] {
+        assert!(!m.accenv(args).status.success(), "{args:?}");
+    }
+    m.ok(&["rm", "work"]);
+    m.ok(&["rm", "personal"]);
+    for name in ["work", "personal"] {
+        let o = m.accenv(&["account", "rm", "claude", name]);
+        assert!(err(&o).contains("accenv unshare claude personal"));
+    }
+    m.ok(&["unshare", "claude", "personal"]);
+    m.ok(&["account", "rm", "claude", "work"]);
+}
+
+#[test]
+fn sharing_waits_until_the_account_has_no_open_session() {
+    let m = Machine::new();
+    let (_, personal) = two_used_accounts(&m);
+    m.executable("bin/claude-open", "#!/bin/sh\nsleep 30\n");
+    let mut open = Command::new(m.path("bin/claude-open")).spawn().unwrap();
+    fs::create_dir(personal.join("sessions")).unwrap();
+    // Claude Code keeps one file per open session, named after its process.
+    fs::write(personal.join(format!("sessions/{}.json", open.id())), "{}").unwrap();
+
+    let o = m.accenv(&["share", "claude", "personal", "work"]);
+    assert!(err(&o).contains("open"), "{}", err(&o));
+    assert!(!personal.join("projects").is_symlink());
+    open.kill().unwrap();
+    open.wait().unwrap();
+    m.ok(&["share", "claude", "personal", "work"]);
+}
+
+#[test]
+fn doctor_notices_when_the_shared_folder_is_no_longer_shared() {
+    let m = Machine::new();
+    let (_, personal) = two_used_accounts(&m);
+    m.ok(&["share", "claude", "personal", "work"]);
+    fs::remove_file(personal.join("projects")).unwrap();
+    fs::create_dir(personal.join("projects")).unwrap();
+    let o = m.accenv(&["doctor"]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("no longer shared"), "{}", out(&o));
+}

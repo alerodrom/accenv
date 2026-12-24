@@ -1,6 +1,7 @@
 mod agent;
 mod config;
 mod launch;
+mod share;
 mod shims;
 mod status;
 
@@ -44,6 +45,15 @@ enum Cmd {
     /// Manage accounts
     #[command(subcommand)]
     Account(AccountCmd),
+    /// Let an account use another one's conversations and memory. Off unless you run this
+    Share {
+        agent: String,
+        account: String,
+        /// The account whose conversations and memory both will use
+        with: String,
+    },
+    /// Stop sharing: the account gets its own conversations and memory back
+    Unshare { agent: String, account: String },
     /// Use a group by default everywhere
     Use { group: String },
     /// Use a group in this folder and below (writes .agent-profile)
@@ -82,6 +92,8 @@ impl Cmd {
                 | Cmd::Rm { .. }
                 | Cmd::Use { .. }
                 | Cmd::Regen
+                | Cmd::Share { .. }
+                | Cmd::Unshare { .. }
                 | Cmd::Account(AccountCmd::Add { .. } | AccountCmd::Rm { .. })
         )
     }
@@ -217,13 +229,27 @@ fn run() -> Result<(), String> {
         Cmd::Account(AccountCmd::Ls) => {
             for (agent, accounts) in &cfg.accounts {
                 for (name, a) in accounts {
-                    println!("{agent:<8} {name:<16} {}", a.dir.display());
+                    let shares = match &a.shares_with {
+                        Some(with) => format!("  (shares conversations with {with})"),
+                        None => String::new(),
+                    };
+                    println!("{agent:<8} {name:<16} {}{shares}", a.dir.display());
                 }
             }
             Ok(())
         }
         Cmd::Account(AccountCmd::Rm { agent, name }) => {
-            let dir = cfg.account(&agent, &name)?.dir.clone();
+            let account = cfg.account(&agent, &name)?;
+            let dir = account.dir.clone();
+            let sharing = match account.shares_with {
+                Some(_) => vec![name.clone()],
+                None => share::guests(&cfg, &agent, &name),
+            };
+            if let Some(guest) = sharing.first() {
+                return Err(format!(
+                    "{agent} account '{name}' shares its conversations. First run: accenv unshare {agent} {guest}"
+                ));
+            }
             let users: Vec<_> = cfg
                 .groups
                 .iter()
@@ -243,6 +269,20 @@ fn run() -> Result<(), String> {
                 dir.display()
             );
             Ok(())
+        }
+        Cmd::Share {
+            agent,
+            account,
+            with,
+        } => {
+            agent::find(&agent)?;
+            share::share(&mut cfg, &agent, &account, &with)?;
+            cfg.save()
+        }
+        Cmd::Unshare { agent, account } => {
+            agent::find(&agent)?;
+            share::unshare(&mut cfg, &agent, &account)?;
+            cfg.save()
         }
         Cmd::Use { group } => {
             cfg.group(&group)?;
@@ -370,6 +410,9 @@ fn doctor(cfg: &Config) -> Result<(), String> {
         report(true, "executables are up to date".into());
     }
     for p in problems {
+        report(false, p);
+    }
+    for p in share::problems(cfg) {
         report(false, p);
     }
     for agent in AGENTS {

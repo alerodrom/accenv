@@ -9,6 +9,7 @@ First version.
 - An agent and everything it starts stay in the same group.
 - Variables that would override an account's login are removed, with a warning.
 - It can live next to an app that manages accounts itself, such as Orca, and a skill teaches AI agents to use it.
+- Optional shared environments: `accenv share claude personal work` lets one Claude account continue the conversations and use the memory of another. Off by default, and `accenv unshare` undoes it.
 - `accenv status` shows which login each account has, and `accenv doctor` checks the installation.
 
 Read [Limits](https://github.com/alerodrom/accenv#limits) before relying on it. Linux and macOS only.

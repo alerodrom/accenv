@@ -28,6 +28,9 @@ pub struct Account {
     /// Variables accenv would normally clear, kept for this account on purpose.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keep_env: Vec<String>,
+    /// Account whose conversations and memory this one uses. None: it has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares_with: Option<String>,
 }
 
 pub fn home() -> Result<PathBuf, String> {
@@ -149,6 +152,7 @@ impl Config {
         let account = Account {
             dir: dir.clone(),
             keep_env: vec![],
+            shares_with: None,
         };
         self.accounts
             .entry(agent.into())
@@ -159,7 +163,7 @@ impl Config {
 }
 
 /// Create the directory readable only by its owner. Existing ones are left untouched.
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub fn private_dir(dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
     if dir.is_dir() {
         return Ok(());

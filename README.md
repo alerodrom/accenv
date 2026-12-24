@@ -92,11 +92,28 @@ Or copy the `skills/accenv` folder into the skills folder of each account that n
 
 ## What each account has of its own
 
-An account folder holds more than the login: settings, skills, agents, commands, plugins, the personal `CLAUDE.md`/`AGENTS.md`, what the agent remembers about each project, and history. A skill installed in one account is not in the others, and a new account starts empty. accenv never shares or syncs any of it, because settings can choose credentials and memory can hold private work details. What works well instead:
+An account folder holds more than the login: settings, skills, agents, commands, plugins, the personal `CLAUDE.md`/`AGENTS.md`, what the agent remembers about each project, and history. A skill installed in one account is not in the others, and a new account starts empty. accenv shares none of it unless you ask: settings can choose credentials, and memory can hold private work details. What works well without sharing:
 
 - **Project knowledge and skills:** keep them in the repository (`AGENTS.md`, a `CLAUDE.md` that contains `@AGENTS.md`, `.claude/skills/`), so every agent and account sees them.
 - **Your own preferences:** write a small file and import it from each account's personal `CLAUDE.md`.
 - **Don't link whole account folders or settings files** to each other: one account could end up using another's credentials.
+
+### Shared or separate: you choose
+
+Accounts are separate by default. If you want two Claude accounts to work as one environment, turn it on:
+
+```sh
+accenv share claude personal work     # personal now uses work's conversations and memory
+claude-personal -c                    # continue here what claude-work was doing
+accenv unshare claude personal        # separate again
+```
+
+- **Shared:** conversations, what Claude remembers about each project, and the file copies that undo needs.
+- **Never shared:** logins, settings, skills and plugins. Permissions you save in a project (`.claude/settings.json` and `.claude/settings.local.json`) already apply to every account.
+- **Nothing is mixed or deleted.** What the first account had is set aside in `projects.before-sharing` and comes back when you stop. Conversations made while sharing stay with the second account.
+- **Think before sharing work and personal accounts:** anything said in one can be read, and sent to the provider, from the other.
+- Close the account's open sessions first; accenv refuses otherwise. Don't use the same conversation from two accounts at once.
+- Claude Code only for now. Switching is always your decision: accenv does not watch usage limits or change account by itself.
 
 ## Security
 
@@ -137,7 +154,7 @@ Other tools solve related problems, several of them earlier and with more featur
 | [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` with global or per-project defaults; each profile has its own agent install | No, one agent per profile | Each profile has its own agent home |
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Backs up and restores auth files to switch instantly, aimed at rotating subscriptions when limits hit; also isolated profiles and project associations | Per tool | Copies auth files in and out of a vault |
 
-Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no session hand-off, no Gemini CLI, no Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
+Where accenv sits: it is not the first account switcher, and it does less than several of these (no git-owner detection, no automatic switching, no Gemini CLI, no Windows). What it offers is the combination of **groups that mix accounts from different agents and reuse one login in many groups**, **real executables per group that work for any process**, and **a strict rule that it never uses an account you didn't choose**: no fallback default, overriding variables removed, and no credential files touched.
 
 ## Uninstall
 
@@ -161,6 +178,8 @@ cargo test
 ```
 
 Rules for contributors and agents are in [AGENTS.md](AGENTS.md).
+
+accenv is an independent project, not affiliated with Anthropic, OpenAI or Google.
 
 ## License
 

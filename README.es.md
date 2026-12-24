@@ -92,11 +92,28 @@ O copiar la carpeta `skills/accenv` a la carpeta de skills de cada cuenta que la
 
 ## Qué tiene cada cuenta por separado
 
-La carpeta de una cuenta guarda más que el login: ajustes, skills, agentes, comandos, plugins, el `CLAUDE.md`/`AGENTS.md` personal, lo que el agente recuerda de cada proyecto y el historial. Una skill instalada en una cuenta no está en las demás, y una cuenta nueva empieza vacía. accenv nunca comparte ni sincroniza nada de esto, porque los ajustes pueden elegir credenciales y la memoria puede contener datos privados del trabajo. Lo que sí funciona bien:
+La carpeta de una cuenta guarda más que el login: ajustes, skills, agentes, comandos, plugins, el `CLAUDE.md`/`AGENTS.md` personal, lo que el agente recuerda de cada proyecto y el historial. Una skill instalada en una cuenta no está en las demás, y una cuenta nueva empieza vacía. accenv no comparte nada de esto si no se lo pides: los ajustes pueden elegir credenciales y la memoria puede contener datos privados del trabajo. Lo que funciona bien sin compartir:
 
 - **Conocimiento y skills de un proyecto:** guárdalos en el repositorio (`AGENTS.md`, un `CLAUDE.md` que contenga `@AGENTS.md`, `.claude/skills/`), y así los ven todos los agentes y cuentas.
 - **Tus preferencias:** escribe un archivo pequeño e impórtalo desde el `CLAUDE.md` personal de cada cuenta.
 - **No enlaces entre sí carpetas de cuenta ni archivos de ajustes completos**: una cuenta podría acabar usando las credenciales de otra.
+
+### Compartido o separado: tú eliges
+
+Las cuentas están separadas de serie. Si quieres que dos cuentas de Claude funcionen como un solo entorno, actívalo:
+
+```sh
+accenv share claude personal work     # personal usa las conversaciones y la memoria de work
+claude-personal -c                    # sigue aquí lo que estaba haciendo claude-work
+accenv unshare claude personal        # separadas otra vez
+```
+
+- **Se comparte:** las conversaciones, lo que Claude recuerda de cada proyecto y las copias de archivos que necesita para deshacer cambios.
+- **Nunca se comparte:** logins, ajustes, skills y plugins. Los permisos que guardas en un proyecto (`.claude/settings.json` y `.claude/settings.local.json`) ya valen para todas las cuentas.
+- **No se mezcla ni se borra nada.** Lo que tenía la primera cuenta se aparta en `projects.before-sharing` y vuelve cuando dejas de compartir. Las conversaciones hechas mientras compartían se quedan en la segunda.
+- **Piénsalo antes de compartir trabajo y personal:** lo que se diga en una cuenta se puede leer, y enviar al proveedor, desde la otra.
+- Cierra antes las sesiones abiertas de esa cuenta; si no, accenv se niega. No uses la misma conversación desde dos cuentas a la vez.
+- De momento solo con Claude Code. El cambio siempre lo decides tú: accenv no vigila los límites de uso ni cambia de cuenta solo.
 
 ## Seguridad
 
@@ -137,7 +154,7 @@ Otras herramientas resuelven problemas parecidos, varias de ellas antes y con m�
 | [agenv](https://github.com/combinatrix-ai/agenv) | `agenv run` con valores por defecto globales o por proyecto; cada perfil tiene su propia instalación del agente | No, un agente por perfil | Cada perfil tiene su propia carpeta del agente |
 | [caam](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Guarda y restaura los archivos de login para cambiar al instante, pensado para rotar suscripciones al llegar al límite; también perfiles aislados y asociaciones por proyecto | Por herramienta | Copia archivos de login dentro y fuera de un almacén |
 
-Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no traspasa sesiones, no soporta Gemini CLI ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
+Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que varios de estos (no detecta el dueño de git, no cambia de cuenta solo, no soporta Gemini CLI ni Windows). Lo que aporta es la combinación de **grupos que mezclan cuentas de agentes distintos y reutilizan un mismo login en varios grupos**, **ejecutables reales por grupo que sirven para cualquier proceso** y **una regla estricta: nunca usa una cuenta que no elegiste**. No hay cuenta por defecto de reserva, quita las variables que se impondrían y no toca archivos de credenciales.
 
 ## Desinstalar
 
@@ -161,6 +178,8 @@ cargo test
 ```
 
 Las reglas para quien contribuya, persona o agente, están en [AGENTS.md](AGENTS.md).
+
+accenv es un proyecto independiente, sin relación con Anthropic, OpenAI ni Google.
 
 ## Licencia
 

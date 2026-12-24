@@ -12,7 +12,7 @@ accenv groups say which account each agent uses. Every agent and group has its o
 1. **Never use an account the user did not choose.** If the group is not clear, run `accenv ls` and ask.
 2. **If accenv fails, stop and show the error.** Do not retry with another group, the plain command or the CLI's absolute path.
 3. **Never open credential files** (`.credentials.json`, `auth.json` and similar) or the system keyring. The commands below are enough.
-4. **Ask before** signing in or out, before `accenv new`, `set`, `rm`, `use`, `local` or `account`, and before editing the user's shell files.
+4. **Ask before** signing in or out, before `accenv new`, `set`, `rm`, `use`, `local`, `account`, `share` or `unshare`, and before editing the user's shell files.
 
 ## Start an agent
 
@@ -31,6 +31,8 @@ accenv exec work -- ./my-script.sh              # any program, with the whole gr
 If `accenv` is not found, try `~/.cargo/bin/accenv`. `accenv status` shows the email only for Claude. For Antigravity use `agy-<group> login --status`. For Codex only the user can see it, with `/status` inside `codex-<group>`.
 
 An agent started this way passes its group on: inside `claude-work`, `~/.accenv/shims/codex` uses the Codex account of `work`. To stay in your own group, do not name another one. `$AGENT_PROFILE` holds the current group.
+
+Accounts have separate conversations unless `accenv account ls` says one shares with another. Only then can `claude-<group> -c` continue what the other account was doing in the same folder. Suggest `accenv share` if the user wants that, but never run it on your own: it lets one account read the other's conversations.
 
 ## In an Orca terminal
 
