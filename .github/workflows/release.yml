@@ -61,6 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write      # signs the proof of origin
+      attestations: write  # stores it
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -68,6 +70,10 @@ jobs:
           path: dist
           merge-multiple: true
       - run: cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
+      # Lets anyone check with `gh attestation verify` that a download was built here.
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*.tar.gz
       - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}

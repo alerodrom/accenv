@@ -1,5 +1,1 @@
 blank_issues_enabled: true
-contact_links:
-  - name: Security problem
-    url: https://github.com/alerodrom/accenv/security/advisories/new
-    about: accenv used the wrong account or exposed a login. Report it privately here.

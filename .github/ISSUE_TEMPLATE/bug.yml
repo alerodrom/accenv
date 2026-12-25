@@ -37,6 +37,6 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `accenv doctor`
+      label: Output of accenv doctor
       description: Optional, but it often shows the cause. Check it for names you don't want public.
       render: text

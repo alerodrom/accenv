@@ -14,10 +14,33 @@ Tienes varios logins: una cuenta de Claude del trabajo, otra personal, una de Co
 
 accenv combina cuentas de agentes distintos en grupos con nombre y decide en cada proceso, así que `claude-trabajo` y `claude-personal` pueden funcionar a la vez.
 
+## Instalación
+
+Pon tu sistema en la primera línea:
+
+| | Intel/AMD | ARM |
+|---|---|---|
+| Linux | `x86_64-unknown-linux-musl` | `aarch64-unknown-linux-musl` |
+| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` (Apple silicon) |
+
+```sh
+target=x86_64-unknown-linux-musl
+curl -fsSL "https://github.com/alerodrom/accenv/releases/latest/download/accenv-$target.tar.gz" | tar -xz
+mkdir -p ~/.local/bin && mv "accenv-$target/accenv" ~/.local/bin/ && rm -r "accenv-$target"
+accenv --version
+```
+
+Si no encuentra el último comando, añade `~/.local/bin` a tu `PATH`.
+
+Con Rust 1.89 o posterior también puedes compilarlo: `cargo install --git https://github.com/alerodrom/accenv --locked`.
+
+**Comprobar una descarga.** Cada versión incluye un archivo `SHA256SUMS`, y la [herramienta de GitHub](https://cli.github.com) puede confirmar que un archivo se generó en este repositorio: `gh attestation verify accenv-<target>.tar.gz --repo alerodrom/accenv`.
+
+**macOS.** Los programas no están notarizados por Apple. Si descargas uno con el navegador, macOS puede negarse a abrirlo. Usa el comando de arriba o, después de comprobar la descarga, ejecuta `xattr -d com.apple.quarantine <ruta de accenv>`.
+
 ## Ejemplo rápido
 
 ```sh
-cargo install --git https://github.com/alerodrom/accenv --locked   # necesita Rust 1.89
 echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # al final del archivo
 
 # Registrar los logins que ya tienes, sin moverlos ni copiarlos.
@@ -163,7 +186,7 @@ Dónde encaja accenv: no es el primero en cambiar de cuenta, y hace menos que va
 
 ```sh
 rm -rf ~/.accenv/shims ~/.accenv/config.toml ~/.accenv/.lock
-cargo uninstall accenv        # y quita la línea del PATH del archivo de tu shell
+rm ~/.local/bin/accenv        # o: cargo uninstall accenv. Después quita la línea del PATH del archivo de tu shell
 ```
 
 Las carpetas que registraste con `--dir` se quedan como estaban. Las cuentas creadas por accenv, con sus logins e historial, están en `~/.accenv/accounts`: borra esa carpeta solo si ya no las quieres.

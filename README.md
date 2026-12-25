@@ -14,10 +14,33 @@ You have several logins: a work Claude account, a personal one, a Codex account 
 
 accenv combines accounts from different agents into named groups and makes the choice per process, so `claude-work` and `claude-personal` can run side by side.
 
+## Install
+
+Put your system in the first line:
+
+| | Intel/AMD | ARM |
+|---|---|---|
+| Linux | `x86_64-unknown-linux-musl` | `aarch64-unknown-linux-musl` |
+| macOS | `x86_64-apple-darwin` | `aarch64-apple-darwin` (Apple silicon) |
+
+```sh
+target=x86_64-unknown-linux-musl
+curl -fsSL "https://github.com/alerodrom/accenv/releases/latest/download/accenv-$target.tar.gz" | tar -xz
+mkdir -p ~/.local/bin && mv "accenv-$target/accenv" ~/.local/bin/ && rm -r "accenv-$target"
+accenv --version
+```
+
+If the last command is not found, add `~/.local/bin` to your `PATH`.
+
+With Rust 1.89 or newer you can build it instead: `cargo install --git https://github.com/alerodrom/accenv --locked`.
+
+**Check a download.** Each release has a `SHA256SUMS` file, and the [GitHub CLI](https://cli.github.com) can confirm that a file was built by this repository: `gh attestation verify accenv-<target>.tar.gz --repo alerodrom/accenv`.
+
+**macOS.** The binaries are not notarized by Apple. If you download one with a browser, macOS may refuse to open it. Use the command above, or run `xattr -d com.apple.quarantine <path to accenv>` once you have checked the download.
+
 ## Quick example
 
 ```sh
-cargo install --git https://github.com/alerodrom/accenv --locked   # needs Rust 1.89
 echo 'export PATH="$HOME/.accenv/shims:$PATH"' >> ~/.zshrc   # at the end of the file
 
 # Register logins you already have, in place. Nothing is moved or copied.
@@ -163,7 +186,7 @@ Where accenv sits: it is not the first account switcher, and it does less than s
 
 ```sh
 rm -rf ~/.accenv/shims ~/.accenv/config.toml ~/.accenv/.lock
-cargo uninstall accenv        # and remove the PATH line from your shell's file
+rm ~/.local/bin/accenv        # or: cargo uninstall accenv. Then remove the PATH line from your shell's file
 ```
 
 Folders you registered with `--dir` stay as they were. Accounts created by accenv, with their logins and history, are in `~/.accenv/accounts`: delete that folder only if you no longer want them.
