@@ -1,0 +1,16 @@
+name: Idea
+description: Something accenv could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: How you use your accounts today, and where it gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Optional. Windows, a graphical interface and changing account automatically at a usage limit are out of scope.

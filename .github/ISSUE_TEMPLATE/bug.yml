@@ -1,0 +1,42 @@
+name: Something doesn't work
+description: A command fails or does something unexpected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Hide emails before pasting (`accenv status` shows them) and never post credential files, tokens or keys.
+        If accenv used the wrong account or exposed a login, [report it privately](https://github.com/alerodrom/accenv/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, the message you got, and what you expected.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Not about one agent
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and versions
+      description: Output of `accenv --version`, your system, and the agent's version.
+      placeholder: accenv 0.1.0, Ubuntu 24.04, Claude Code 2.1.358
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `accenv doctor`
+      description: Optional, but it often shows the cause. Check it for names you don't want public.
+      render: text

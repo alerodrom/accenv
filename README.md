@@ -180,7 +180,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Rules for contributors and agents are in [AGENTS.md](AGENTS.md).
+Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). Rules for agents are in [AGENTS.md](AGENTS.md).
 
 accenv is an independent project, not affiliated with Anthropic, OpenAI or Google.
 
