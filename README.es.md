@@ -135,11 +135,17 @@ accenv unshare claude personal        # separadas otra vez
 - **Nunca se comparte:** logins, ajustes, skills y plugins. Los permisos que guardas en un proyecto (`.claude/settings.json` y `.claude/settings.local.json`) ya valen para todas las cuentas.
 - **No se mezcla ni se borra nada.** Lo que tenía la primera cuenta se aparta en `projects.before-sharing` y vuelve cuando dejas de compartir. Las conversaciones hechas mientras compartían se quedan en la segunda.
 - **Piénsalo antes de compartir trabajo y personal:** lo que se diga en una cuenta se puede leer, y enviar al proveedor, desde la otra.
-- **Claude pregunta antes de seguir con otro login.** Si la conversación la empezó otro correo, Claude Code 2.1.358 lo avisa, porque los administradores de la otra organización podrían leerla. Puedes copiar la conversación y seguir, o seguir y que no vuelva a preguntar para esos dos logins. En scripts (`-p`) se para salvo que añadas `--allow-account-switch`. accenv nunca responde por ti.
+- **Claude pregunta antes de seguir con otro login.** Si la conversación la empezó otro correo, Claude Code 2.1.358 lo avisa, porque los administradores de la otra organización podrían leerla. Tú eliges si copiar la conversación y seguir. En scripts (`-p`) se para salvo que añadas `--allow-account-switch`. accenv nunca responde por ti.
+- **Cada cambio de login crea una copia.** La original se queda como estaba, así que lo que digas después solo está en la copia. Usa `-c`, que abre la más reciente de esa carpeta.
+- **El otro login no puede usar el razonamiento anterior de Claude,** solo lo que se dijo y se hizo, así que sus siguientes respuestas pueden tardar más y gastar más tokens. Si los motivos importan, pide un resumen corto antes de cambiar.
 - Cierra antes las sesiones abiertas de esa cuenta; si no, accenv se niega. No uses la misma conversación desde dos cuentas a la vez.
 - De momento solo con Claude Code. El cambio siempre lo decides tú: accenv no vigila los límites de uso ni cambia de cuenta solo.
 
-También funciona en gestores de terminales: mira [cómo usar accenv con herdr](docs/herdr.md) (en inglés).
+### De un agente a otro
+
+Una conversación no puede pasar de Claude a Codex o Antigravity, pero un archivo sí. Antes de salir, pide: «escribe en `NOTAS.md` qué hemos decidido, por qué y qué falta». Después, dile al otro agente: «lee `NOTAS.md` y sigue». No hace falta compartir nada, y a la otra cuenta solo le llega lo que hay en el archivo.
+
+Compartir también funciona en gestores de terminales: mira [cómo usar accenv con herdr](docs/herdr.md) (en inglés).
 
 ## Seguridad
 

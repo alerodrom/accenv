@@ -135,11 +135,17 @@ accenv unshare claude personal        # separate again
 - **Never shared:** logins, settings, skills and plugins. Permissions you save in a project (`.claude/settings.json` and `.claude/settings.local.json`) already apply to every account.
 - **Nothing is mixed or deleted.** What the first account had is set aside in `projects.before-sharing` and comes back when you stop. Conversations made while sharing stay with the second account.
 - **Think before sharing work and personal accounts:** anything said in one can be read, and sent to the provider, from the other.
-- **Claude asks before continuing with a different login.** If another email started the conversation, Claude Code 2.1.358 says so, because the other organization's admins may be able to read it. You can copy the conversation and continue, or continue and not be asked again for those two logins. In scripts (`-p`) it stops unless you add `--allow-account-switch`. accenv never answers this for you.
+- **Claude asks before continuing with a different login.** If another email started the conversation, Claude Code 2.1.358 says so, because the other organization's admins may be able to read it. You choose whether to copy the conversation and continue. In scripts (`-p`) it stops unless you add `--allow-account-switch`. accenv never answers this for you.
+- **Each switch between logins makes a copy.** The original stays as it was, so what you say later is only in the copy. Use `-c`, which opens the latest one in that folder.
+- **The other login can't use Claude's earlier thinking,** only what was said and done, so its next answers may be slower and use more tokens. If the reasons matter, ask for a short summary before you switch.
 - Close the account's open sessions first; accenv refuses otherwise. Don't use the same conversation from two accounts at once.
 - Claude Code only for now. Switching is always your decision: accenv does not watch usage limits or change account by itself.
 
-It also works in terminal managers: see [Using accenv with herdr](docs/herdr.md).
+### From one agent to another
+
+A conversation can't move from Claude to Codex or Antigravity, but a file can. Before you leave, ask: "write in `NOTES.md` what we decided, why, and what is left". Then tell the other agent: "read `NOTES.md` and continue". This needs no sharing, and only what is in the file reaches the other account.
+
+Sharing also works in terminal managers: see [Using accenv with herdr](docs/herdr.md).
 
 ## Security
 
